@@ -15,9 +15,11 @@ public class DialogueManager : MonoBehaviour
 {
     public static DialogueManager Instance { get; private set; }
 
-    // Sự kiện để các hệ thống khác (Audio, Camera, Cutscene, Quest...) lắng nghe
+    // Sự kiện để các hệ thống khác (Audio, Camera, Cutscene, Quest, Chapter1Director...) lắng nghe
     public event Action<string> OnDialogueStarted;
     public event Action OnDialogueEnded;
+    /// <summary>Phát sau khi phiên hội thoại đã đóng hoàn toàn (truyền dialogueID vừa kết thúc).</summary>
+    public event Action<string> OnDialogueSequenceEnded;
 
     [Header("Giao diện hội thoại (UI)")]
     [SerializeField] private TMP_Text nameText;
@@ -44,10 +46,12 @@ public class DialogueManager : MonoBehaviour
     [Header("Hiệu ứng gõ chữ (Typewriter)")]
     [SerializeField] private float typeSpeed = 0.03f;
 
-    private const string PlayerNameToken = "{playerName}";
+    private const string DialoguesResourceFolder = "Dialogues/";
 
     private DialogueDatabase database;
     private DialogueSequence currentSequence;
+    private string _currentDialogueResourceName = string.Empty;
+    private string _currentDialogueId = string.Empty;
     private int lineIndex;
     private Coroutine typingCoroutine;
     private bool isTyping;
@@ -65,6 +69,14 @@ public class DialogueManager : MonoBehaviour
         }
 
         Instance = this;
+    }
+
+    private void OnDestroy()
+    {
+        if (Instance == this)
+        {
+            Instance = null;
+        }
     }
 
     private void Start()
@@ -92,6 +104,68 @@ public class DialogueManager : MonoBehaviour
 
     // ---------------- Bắt đầu hội thoại ----------------
 
+    /// <summary>
+    /// Nạp tệp JSON hội thoại từ Resources/Dialogues/ (tự bỏ đuôi .json nếu có).
+    /// Tối ưu hiệu suất: bỏ qua Resources.Load và JsonUtility.FromJson nếu đang nạp đúng tệp hiện tại.
+    /// </summary>
+    public bool LoadDialogueFile(string resourceFileName)
+    {
+        if (string.IsNullOrWhiteSpace(resourceFileName))
+        {
+            Debug.LogWarning("[DialogueManager] resourceFileName bị rỗng khi gọi LoadDialogueFile.");
+            return false;
+        }
+
+        string normalizedName = NormalizeDialogueResourceName(resourceFileName);
+
+        // Nếu đang nạp sẵn đúng tệp JSON này rồi thì tái sử dụng database hiện có, tránh parse lại
+        if (database != null
+            && database.sequences != null
+            && string.Equals(_currentDialogueResourceName, normalizedName, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        TextAsset jsonAsset = Resources.Load<TextAsset>($"{DialoguesResourceFolder}{normalizedName}");
+        if (jsonAsset == null)
+        {
+            Debug.LogWarning($"[DialogueManager] Không tìm thấy tệp hội thoại tại 'Resources/{DialoguesResourceFolder}{normalizedName}'. Hãy kiểm tra lại tên file.");
+            return false;
+        }
+
+        DialogueDatabase parsedDatabase = JsonUtility.FromJson<DialogueDatabase>(jsonAsset.text);
+        if (parsedDatabase == null || parsedDatabase.sequences == null)
+        {
+            Debug.LogWarning($"[DialogueManager] Không parse được JSON từ 'Resources/{DialoguesResourceFolder}{normalizedName}'.");
+            return false;
+        }
+
+        database = parsedDatabase;
+        _currentDialogueResourceName = normalizedName;
+        return true;
+    }
+
+    /// <summary>Nạp tệp JSON từ Resources/Dialogues/ (nếu khác tệp đang cache) và khởi chạy ngay dialogueID.</summary>
+    public void StartDialogueFromFile(string resourceFileName, string dialogueID)
+    {
+        if (string.IsNullOrWhiteSpace(dialogueID))
+        {
+            Debug.LogWarning("[DialogueManager] dialogueID bị rỗng khi gọi StartDialogueFromFile.");
+            return;
+        }
+
+        if (!LoadDialogueFile(resourceFileName))
+        {
+            return;
+        }
+
+        // Xóa sân khấu cũ trước khi mở cuộc hội thoại mới
+        if (leftCharacterDisplay != null) leftCharacterDisplay.Hide(0f);
+        if (rightCharacterDisplay != null) rightCharacterDisplay.Hide(0f);
+
+        PlaySequence(dialogueID);
+    }
+
     public void StartDialogue(TextAsset jsonFile, string sequenceID)
     {
         if (jsonFile == null)
@@ -106,6 +180,9 @@ public class DialogueManager : MonoBehaviour
             Debug.LogError($"[DialogueManager] Không parse được JSON: {jsonFile.name}");
             return;
         }
+
+        // Đặt rỗng _currentDialogueResourceName vì nguồn này nạp trực tiếp từ TextAsset Inspector thay vì Resources/Dialogues/
+        _currentDialogueResourceName = string.Empty;
 
         // Xóa sân khấu cũ trước khi mở cuộc hội thoại mới
         if (leftCharacterDisplay != null) leftCharacterDisplay.Hide(0f);
@@ -125,6 +202,7 @@ public class DialogueManager : MonoBehaviour
         }
 
         currentSequence = found;
+        _currentDialogueId = !string.IsNullOrEmpty(found.dialogueID) ? found.dialogueID : sequenceID;
         lineIndex = 0;
         IsDialogueActive = true;
         dialogueStartedFrame = Time.frameCount;
@@ -393,6 +471,10 @@ public class DialogueManager : MonoBehaviour
 
     public void EndDialogue()
     {
+        // Lưu biến tạm finishedId trước khi đặt lại toàn bộ trạng thái đóng thoại
+        string finishedId = _currentDialogueId;
+        _currentDialogueId = string.Empty;
+
         if (typingCoroutine != null) StopCoroutine(typingCoroutine);
         typingCoroutine = null;
         isTyping = false;
@@ -408,28 +490,44 @@ public class DialogueManager : MonoBehaviour
         if (stageRoot != null) stageRoot.SetActive(false);
         if (dialoguePanel != null) dialoguePanel.SetActive(false);
 
-        // Trả lại quyền điều khiển cho người chơi
+        // Trả lại quyền điều khiển cho người chơi TRƯỚC khi bắn sự kiện kết thúc
+        // để nếu Chapter1Director mở ngay thoại mới hoặc Title Card trong callback sẽ không bị xung đột IsDialogueActive
         if (GameStateManager.Instance != null)
         {
             GameStateManager.Instance.ChangeState(GameState.FreeRoam);
         }
 
         OnDialogueEnded?.Invoke();
+
+        if (!string.IsNullOrEmpty(finishedId))
+        {
+            OnDialogueSequenceEnded?.Invoke(finishedId);
+        }
     }
 
     // ---------------- Tiện ích ----------------
 
     private string ReplacePlayerName(string input)
     {
-        if (string.IsNullOrEmpty(input)) return input;
+        // Dùng PlayerProfile cache trên RAM (tránh cấp phát chuỗi rác khi không có "{playerName}")
+        return PlayerProfile.ReplacePlayerNameToken(input);
+    }
 
-        string playerName = "Main";
-        if (GameStateManager.Instance != null && GameStateManager.Instance.currentData != null)
+    private static string NormalizeDialogueResourceName(string rawName)
+    {
+        string normalized = rawName.Trim().Replace('\\', '/');
+
+        if (normalized.StartsWith(DialoguesResourceFolder, StringComparison.OrdinalIgnoreCase))
         {
-            playerName = GameStateManager.Instance.currentData.playerName;
+            normalized = normalized.Substring(DialoguesResourceFolder.Length);
         }
 
-        return input.Replace(PlayerNameToken, playerName);
+        if (normalized.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            normalized = normalized.Substring(0, normalized.Length - 5);
+        }
+
+        return normalized;
     }
 
     private void SetPortrait(string portraitName)

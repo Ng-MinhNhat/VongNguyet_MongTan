@@ -195,8 +195,24 @@ public class InventoryUIController : MonoBehaviour
 
     private void Update()
     {
-        // Khóa toàn bộ phím tắt Kho đồ (I / Escape) khi game đang mở Pause Menu
+        // Khóa toàn bộ phím tắt Kho đồ (I / Escape) khi game đang mở Pause Menu hoặc đang chiếu StoryCard
         if (PauseMenuController.Instance != null && PauseMenuController.Instance.IsPaused)
+        {
+            return;
+        }
+
+        if (StoryCardUIController.Instance != null && StoryCardUIController.Instance.IsShowing)
+        {
+            return;
+        }
+
+        // Chặn phím tắt Kho đồ khi đang mở mini-game Hộp cầu chì hoặc Tủ thuốc
+        if (FuseBoxUIController.Instance != null && FuseBoxUIController.Instance.IsOpen)
+        {
+            return;
+        }
+
+        if (MedicineCabinetUIController.Instance != null && MedicineCabinetUIController.Instance.IsOpen)
         {
             return;
         }
@@ -409,6 +425,11 @@ public class InventoryUIController : MonoBehaviour
             return;
         }
 
+        if (StoryCardUIController.Instance != null && StoryCardUIController.Instance.IsShowing)
+        {
+            return;
+        }
+
         if (DialogueManager.Instance != null && DialogueManager.Instance.IsDialogueActive)
         {
             return;
@@ -426,6 +447,16 @@ public class InventoryUIController : MonoBehaviour
         }
 
         if (ItemInspectUIController.Instance != null && ItemInspectUIController.Instance.IsOpen)
+        {
+            return;
+        }
+
+        if (FuseBoxUIController.Instance != null && FuseBoxUIController.Instance.IsOpen)
+        {
+            return;
+        }
+
+        if (MedicineCabinetUIController.Instance != null && MedicineCabinetUIController.Instance.IsOpen)
         {
             return;
         }

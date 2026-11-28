@@ -136,8 +136,18 @@ public class PlayerController : MonoBehaviour
         if (PauseMenuController.Instance != null && PauseMenuController.Instance.IsPaused)
             return true;
 
-        // Khóa di chuyển khi người chơi đang soi manh mối trực tiếp (kể cả ngoài Kho đồ)
+        // Khóa di chuyển khi người chơi đang soi manh mối trực tiếp (kể cả ngoài Kho đồ) hoặc đang chiếu StoryCard
         if (ItemInspectUIController.Instance != null && ItemInspectUIController.Instance.IsOpen)
+            return true;
+
+        if (StoryCardUIController.Instance != null && StoryCardUIController.Instance.IsShowing)
+            return true;
+
+        // Khóa di chuyển khi người chơi đang giải mini-game Hộp cầu chì hoặc Tủ thuốc
+        if (FuseBoxUIController.Instance != null && FuseBoxUIController.Instance.IsOpen)
+            return true;
+
+        if (MedicineCabinetUIController.Instance != null && MedicineCabinetUIController.Instance.IsOpen)
             return true;
 
         return false;

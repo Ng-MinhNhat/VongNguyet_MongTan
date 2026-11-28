@@ -233,8 +233,13 @@ public class PauseMenuController : MonoBehaviour
 
     private bool IsBlockedFromOpeningPause()
     {
-        // Chặn mở Pause khi đang Fade chuyển phòng
+        // Chặn mở Pause khi đang Fade chuyển phòng hoặc đang chiếu bảng Title Card chuyển mốc thời gian
         if (RoomTransitionManager.Instance != null && RoomTransitionManager.Instance.IsTransitioning)
+        {
+            return true;
+        }
+
+        if (StoryCardUIController.Instance != null && StoryCardUIController.Instance.IsShowing)
         {
             return true;
         }
@@ -242,6 +247,19 @@ public class PauseMenuController : MonoBehaviour
         // Ưu tiên tầng 1 (Inspect): chặn mở Pause khi bảng Soi đang mở hoặc vừa đóng ở đúng frame hiện tại
         if (ItemInspectUIController.Instance != null
             && (ItemInspectUIController.Instance.IsOpen || ItemInspectUIController.Instance.LastClosedFrame == Time.frameCount))
+        {
+            return true;
+        }
+
+        // Chống xung đột Escape cùng frame: nếu Hộp cầu chì hoặc Tủ thuốc đang mở / vừa đóng ở đúng frame hiện tại -> bỏ qua
+        if (FuseBoxUIController.Instance != null
+            && (FuseBoxUIController.Instance.IsOpen || FuseBoxUIController.Instance.LastClosedFrame == Time.frameCount))
+        {
+            return true;
+        }
+
+        if (MedicineCabinetUIController.Instance != null
+            && (MedicineCabinetUIController.Instance.IsOpen || MedicineCabinetUIController.Instance.LastClosedFrame == Time.frameCount))
         {
             return true;
         }
@@ -300,7 +318,8 @@ public class PauseMenuController : MonoBehaviour
         }
 
         bool isTransitioning = RoomTransitionManager.Instance != null && RoomTransitionManager.Instance.IsTransitioning;
-        bool shouldShow = !IsPaused && !isTransitioning;
+        bool isStoryCardShowing = StoryCardUIController.Instance != null && StoryCardUIController.Instance.IsShowing;
+        bool shouldShow = !IsPaused && !isTransitioning && !isStoryCardShowing;
         SetGameObjectActiveSafe(hudPauseButton.gameObject, shouldShow);
     }
 

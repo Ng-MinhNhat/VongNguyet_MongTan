@@ -1,0 +1,25 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2f6b858ab6714f34d85fc13053f3494e, type: 3}
+  m_Name: Ch1_ThuocHaSot
+  m_EditorClassIdentifier: Assembly-CSharp::ItemData
+  itemId: Ch1_ThuocHaSot
+  displayName: "Thu\u1ED1c h\u1EA1 s\u1ED1t 500mg"
+  icon: {fileID: 7482667652216324306, guid: 311925a002f4447b3a28927169b83ea6, type: 3}
+  description: "Thu\u1ED1c h\u1EA1 s\u1ED1t nh\xE3n xanh d\u01B0\u01A1ng 500mg d\xF9ng
+    cho V\xE2n Nguy\u1EC7t \u1EDF Ng\xE0y 4."
+  category: 0
+  isStackable: 0
+  isInspectable: 1
+  inspectSprite: {fileID: 0}
+  inspectDescription: "V\u1EC9 thu\u1ED1c h\u1EA1 s\u1ED1t nh\xE3n xanh d\u01B0\u01A1ng
+    500mg t\xECm th\u1EA5y trong t\u1EE7 Ph\xF2ng Y T\u1EBF."
