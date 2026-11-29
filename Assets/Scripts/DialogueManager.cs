@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -46,7 +47,44 @@ public class DialogueManager : MonoBehaviour
     [Header("Hiệu ứng gõ chữ (Typewriter)")]
     [SerializeField] private float typeSpeed = 0.03f;
 
+    [Header("Bố cục Chân dung & Hiệu ứng Nói/Nghe")]
+    [Tooltip("Nếu bật (true): khi đoạn thoại chỉ có 1 nhân vật đứng trên sân khấu sẽ căn vào vị trí singlePortraitOffsetX (mặc định 0 = giữa màn hình).")]
+    [SerializeField] private bool centerSinglePortrait = true;
+
+    [Tooltip("Tọa độ ngang X khi chỉ có 1 nhân vật xuất hiện (0 = giữa màn hình, hoặc ±260 nếu muốn lệch nhẹ).")]
+    [SerializeField] private float singlePortraitOffsetX = 0f;
+
+    [Tooltip("Độ lệch ngang ±X đối xứng khi cả 2 nhân vật cùng xuất hiện (Left = -430, Right = +430).")]
+    [SerializeField] private float portraitSideOffsetX = 430f;
+
+    [Tooltip("Tọa độ dọc Y của chân dung neo đáy (mặc định -580 cho SizeDelta 1100x1580 để crop sprite toàn thân thành bán thân lớn gần chạm đỉnh màn hình).")]
+    [SerializeField] private float portraitPosY = -580f;
+
+    [Tooltip("Tỷ lệ phóng đại (Scale) của nhân vật đang phát biểu.")]
+    [SerializeField] private float activeSpeakerScale = 1.0f;
+
+    [Tooltip("Tỷ lệ thu nhẹ (Scale) của nhân vật đang lắng nghe.")]
+    [SerializeField] private float inactiveSpeakerScale = 0.95f;
+
     private const string DialoguesResourceFolder = "Dialogues/";
+
+    // Cấu trúc 1 slot nút lựa chọn tái sử dụng (Object Pooling) để tránh Instantiate/Destroy sinh rác GC
+    private sealed class PooledChoiceSlot
+    {
+        public Button button;
+        public TMP_Text label;
+        public RectTransform rectTransform;
+        public DialogueChoice boundChoice;
+    }
+
+    private readonly List<PooledChoiceSlot> _choicePool = new List<PooledChoiceSlot>(6);
+    private RectTransform _choicesPanelRect;
+    private RectTransform _leftPortraitRect;
+    private RectTransform _rightPortraitRect;
+
+    // Theo dõi trạng thái đang hiển thị của 2 nhân vật (tránh phụ thuộc alpha ở frame 0 khi mới bắt đầu fade-in)
+    private bool _isLeftCharacterShown;
+    private bool _isRightCharacterShown;
 
     private DialogueDatabase database;
     private DialogueSequence currentSequence;
@@ -69,10 +107,31 @@ public class DialogueManager : MonoBehaviour
         }
 
         Instance = this;
+
+        // Cache sẵn RectTransform 1 lần ở Awake — không gọi GetComponent() trong Update() hay khi chuyển dòng thoại
+        if (choicesPanel != null) _choicesPanelRect = choicesPanel.GetComponent<RectTransform>();
+        if (leftCharacterDisplay != null) _leftPortraitRect = leftCharacterDisplay.GetComponent<RectTransform>();
+        if (rightCharacterDisplay != null) _rightPortraitRect = rightCharacterDisplay.GetComponent<RectTransform>();
+
+        // Nếu choiceButtonPrefab là template đặt trực tiếp trong Scene thì ẩn sẵn để không lẫn vào danh sách nút đang bật
+        if (choiceButtonPrefab != null && choiceButtonPrefab.gameObject.scene.IsValid() && choiceButtonPrefab.gameObject.activeSelf)
+        {
+            choiceButtonPrefab.gameObject.SetActive(false);
+        }
     }
 
     private void OnDestroy()
     {
+        for (int i = 0; i < _choicePool.Count; i++)
+        {
+            if (_choicePool[i] != null && _choicePool[i].button != null)
+            {
+                _choicePool[i].button.onClick.RemoveAllListeners();
+            }
+        }
+
+        _choicePool.Clear();
+
         if (Instance == this)
         {
             Instance = null;
@@ -83,8 +142,7 @@ public class DialogueManager : MonoBehaviour
     {
         if (dialoguePanel != null) dialoguePanel.SetActive(false);
         if (stageRoot != null) stageRoot.SetActive(false);
-        if (leftCharacterDisplay != null) leftCharacterDisplay.Hide(0f);
-        if (rightCharacterDisplay != null) rightCharacterDisplay.Hide(0f);
+        HideAllStageCharactersImmediate();
     }
 
     private void Update()
@@ -160,8 +218,7 @@ public class DialogueManager : MonoBehaviour
         }
 
         // Xóa sân khấu cũ trước khi mở cuộc hội thoại mới
-        if (leftCharacterDisplay != null) leftCharacterDisplay.Hide(0f);
-        if (rightCharacterDisplay != null) rightCharacterDisplay.Hide(0f);
+        HideAllStageCharactersImmediate();
 
         PlaySequence(dialogueID);
     }
@@ -185,8 +242,7 @@ public class DialogueManager : MonoBehaviour
         _currentDialogueResourceName = string.Empty;
 
         // Xóa sân khấu cũ trước khi mở cuộc hội thoại mới
-        if (leftCharacterDisplay != null) leftCharacterDisplay.Hide(0f);
-        if (rightCharacterDisplay != null) rightCharacterDisplay.Hide(0f);
+        HideAllStageCharactersImmediate();
 
         PlaySequence(sequenceID);
     }
@@ -270,6 +326,8 @@ public class DialogueManager : MonoBehaviour
         {
             if (leftCharacterDisplay != null) leftCharacterDisplay.Hide();
             if (rightCharacterDisplay != null) rightCharacterDisplay.Hide();
+            _isLeftCharacterShown = false;
+            _isRightCharacterShown = false;
             return;
         }
 
@@ -280,17 +338,31 @@ public class DialogueManager : MonoBehaviour
         if (hasExplicitLeft && leftCharacterDisplay != null)
         {
             if (line.leftCharacter.Equals("hide", StringComparison.OrdinalIgnoreCase))
+            {
                 leftCharacterDisplay.Hide();
+                _isLeftCharacterShown = false;
+            }
             else
-                leftCharacterDisplay.ShowSprite(VNCharacterLibrary.LoadFullBody(line.leftCharacter));
+            {
+                Sprite leftSprite = VNCharacterLibrary.LoadFullBody(line.leftCharacter);
+                leftCharacterDisplay.ShowSprite(leftSprite);
+                _isLeftCharacterShown = leftSprite != null;
+            }
         }
 
         if (hasExplicitRight && rightCharacterDisplay != null)
         {
             if (line.rightCharacter.Equals("hide", StringComparison.OrdinalIgnoreCase))
+            {
                 rightCharacterDisplay.Hide();
+                _isRightCharacterShown = false;
+            }
             else
-                rightCharacterDisplay.ShowSprite(VNCharacterLibrary.LoadFullBody(line.rightCharacter));
+            {
+                Sprite rightSprite = VNCharacterLibrary.LoadFullBody(line.rightCharacter);
+                rightCharacterDisplay.ShowSprite(rightSprite);
+                _isRightCharacterShown = rightSprite != null;
+            }
         }
 
         // 2. Tự động suy diễn từ line.portrait (tương thích 100% với toàn bộ Scene01..06.json)
@@ -301,16 +373,68 @@ public class DialogueManager : MonoBehaviour
         if (!hasExplicitLeft && folder == "Main" && leftCharacterDisplay != null)
         {
             Sprite full = VNCharacterLibrary.LoadFullBody(line.portrait);
-            if (full != null) leftCharacterDisplay.ShowSprite(full);
+            if (full != null)
+            {
+                leftCharacterDisplay.ShowSprite(full);
+                _isLeftCharacterShown = true;
+            }
         }
         else if (!hasExplicitRight && !string.IsNullOrEmpty(folder) && folder != "Main" && !isPhoneCall && rightCharacterDisplay != null)
         {
             Sprite full = VNCharacterLibrary.LoadFullBody(line.portrait);
-            if (full != null) rightCharacterDisplay.ShowSprite(full);
+            if (full != null)
+            {
+                rightCharacterDisplay.ShowSprite(full);
+                _isRightCharacterShown = true;
+            }
         }
 
-        // 3. Làm sáng nhân vật đang nói, làm tối nhẹ nhân vật đang nghe
+        // 3. Căn vị trí ngang tự động: 1 nhân vật căn giữa/lệch nhẹ theo centerSinglePortrait, 2 nhân vật đứng đối xứng ±460
+        UpdatePortraitStageLayout();
+
+        // 4. Làm sáng + phóng 1.0x nhân vật đang nói, làm tối nhẹ + thu 0.95x nhân vật đang nghe
         ApplySpeakerHighlight(line.activeSide, isPhoneCall ? null : folder);
+    }
+
+    /// <summary>
+    /// Công thức crop bán thân lớn phong cách Visual Novel cổ điển (Umineko):
+    /// - Kết hợp SizeDelta = (1100, 1580) và portraitPosY = -580f để giấu toàn bộ phần chân dưới mép màn hình,
+    ///   đẩy đỉnh đầu nhân vật lên ~85–90% chiều cao khung hình và để DialogueBox nổi che phần bụng/hông.
+    /// - Khi chỉ có 1 nhân vật (centerSinglePortrait = true) -> căn tại x = singlePortraitOffsetX (mặc định 0).
+    /// - Khi có 2 nhân vật -> đặt đối xứng 2 bên tại Left = -portraitSideOffsetX (-430), Right = +portraitSideOffsetX (+430).
+    /// </summary>
+    private void UpdatePortraitStageLayout()
+    {
+        float sideOffset = Mathf.Abs(portraitSideOffsetX);
+
+        if (_isLeftCharacterShown && !_isRightCharacterShown)
+        {
+            if (_leftPortraitRect != null)
+            {
+                float targetX = centerSinglePortrait ? singlePortraitOffsetX : -sideOffset;
+                _leftPortraitRect.anchoredPosition = new Vector2(targetX, portraitPosY);
+            }
+        }
+        else if (!_isLeftCharacterShown && _isRightCharacterShown)
+        {
+            if (_rightPortraitRect != null)
+            {
+                float targetX = centerSinglePortrait ? singlePortraitOffsetX : sideOffset;
+                _rightPortraitRect.anchoredPosition = new Vector2(targetX, portraitPosY);
+            }
+        }
+        else if (_isLeftCharacterShown && _isRightCharacterShown)
+        {
+            if (_leftPortraitRect != null)
+            {
+                _leftPortraitRect.anchoredPosition = new Vector2(-sideOffset, portraitPosY);
+            }
+
+            if (_rightPortraitRect != null)
+            {
+                _rightPortraitRect.anchoredPosition = new Vector2(sideOffset, portraitPosY);
+            }
+        }
     }
 
     private void ApplySpeakerHighlight(string explicitSide, string portraitFolder)
@@ -328,8 +452,34 @@ public class DialogueManager : MonoBehaviour
         bool rightSpeaking = side.Equals("right", StringComparison.OrdinalIgnoreCase)
                              || side.Equals("both", StringComparison.OrdinalIgnoreCase);
 
-        if (leftCharacterDisplay != null) leftCharacterDisplay.SetSpeaking(leftSpeaking);
-        if (rightCharacterDisplay != null) rightCharacterDisplay.SetSpeaking(rightSpeaking);
+        // Khi chỉ có đúng 1 nhân vật đang đứng một mình và đang nói -> luôn giữ scale 1.0f rõ nét
+        if (leftCharacterDisplay != null)
+        {
+            leftCharacterDisplay.SetSpeaking(leftSpeaking);
+            if (_leftPortraitRect != null)
+            {
+                float scale = leftSpeaking ? activeSpeakerScale : inactiveSpeakerScale;
+                _leftPortraitRect.localScale = new Vector3(scale, scale, 1f);
+            }
+        }
+
+        if (rightCharacterDisplay != null)
+        {
+            rightCharacterDisplay.SetSpeaking(rightSpeaking);
+            if (_rightPortraitRect != null)
+            {
+                float scale = rightSpeaking ? activeSpeakerScale : inactiveSpeakerScale;
+                _rightPortraitRect.localScale = new Vector3(scale, scale, 1f);
+            }
+        }
+    }
+
+    private void HideAllStageCharactersImmediate()
+    {
+        _isLeftCharacterShown = false;
+        _isRightCharacterShown = false;
+        if (leftCharacterDisplay != null) leftCharacterDisplay.Hide(0f);
+        if (rightCharacterDisplay != null) rightCharacterDisplay.Hide(0f);
     }
 
     private IEnumerator TypeText(string text)
@@ -388,7 +538,7 @@ public class DialogueManager : MonoBehaviour
         }
     }
 
-    // ---------------- Lựa chọn ----------------
+    // ---------------- Lựa chọn (Object Pooling tối ưu GC) ----------------
 
     private void ShowChoicesOrEnd()
     {
@@ -399,14 +549,22 @@ public class DialogueManager : MonoBehaviour
             return;
         }
 
-        foreach (Transform child in choicesPanel.transform)
+        // Bảo đảm tắt hết các nút cũ đang dùng trước khi nạp lượt lựa chọn mới (tái sử dụng Pool, không Instantiate/Destroy liên tục)
+        for (int i = 0; i < _choicePool.Count; i++)
         {
-            Destroy(child.gameObject);
+            if (_choicePool[i] != null && _choicePool[i].button != null)
+            {
+                _choicePool[i].boundChoice = null;
+                _choicePool[i].button.gameObject.SetActive(false);
+            }
         }
 
         int shown = 0;
-        foreach (DialogueChoice choice in currentSequence.choices)
+        for (int i = 0; i < currentSequence.choices.Count; i++)
         {
+            DialogueChoice choice = currentSequence.choices[i];
+            if (choice == null) continue;
+
             if (!string.IsNullOrEmpty(choice.requiredPuzzleState)
                 && (GameStateManager.Instance == null
                     || !GameStateManager.Instance.GetPuzzleState(choice.requiredPuzzleState)))
@@ -414,12 +572,14 @@ public class DialogueManager : MonoBehaviour
                 continue;
             }
 
-            Button button = Instantiate(choiceButtonPrefab, choicesPanel.transform);
-            TMP_Text label = button.GetComponentInChildren<TMP_Text>();
-            if (label != null) label.text = ReplacePlayerName(choice.choiceText);
+            PooledChoiceSlot slot = GetOrCreateChoiceSlot(shown);
+            slot.boundChoice = choice;
+            if (slot.label != null)
+            {
+                slot.label.text = ReplacePlayerName(choice.choiceText);
+            }
 
-            DialogueChoice captured = choice;
-            button.onClick.AddListener(() => OnChoiceSelected(captured));
+            slot.button.gameObject.SetActive(true);
             shown++;
         }
 
@@ -430,16 +590,74 @@ public class DialogueManager : MonoBehaviour
         }
 
         choicesPanel.SetActive(true);
+
+        // Ép tính toán lại bố cục đúng 1 lần lúc mở để các nút có ContentSizeFitter giãn chiều cao ngay trong frame đầu
+        for (int i = 0; i < shown; i++)
+        {
+            if (_choicePool[i].rectTransform != null)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(_choicePool[i].rectTransform);
+            }
+        }
+
+        if (_choicesPanelRect == null)
+        {
+            _choicesPanelRect = choicesPanel.GetComponent<RectTransform>();
+        }
+
+        if (_choicesPanelRect != null)
+        {
+            LayoutRebuilder.ForceRebuildLayoutImmediate(_choicesPanelRect);
+        }
+    }
+
+    private PooledChoiceSlot GetOrCreateChoiceSlot(int index)
+    {
+        while (_choicePool.Count <= index)
+        {
+            int poolIndex = _choicePool.Count;
+            Button button = Instantiate(choiceButtonPrefab, choicesPanel.transform);
+            button.gameObject.name = $"ChoiceButton_Pool_{poolIndex}";
+            button.onClick.RemoveAllListeners();
+            button.onClick.AddListener(() => OnPooledChoiceClicked(poolIndex));
+
+            PooledChoiceSlot slot = new PooledChoiceSlot
+            {
+                button = button,
+                label = button.GetComponentInChildren<TMP_Text>(true),
+                rectTransform = button.GetComponent<RectTransform>(),
+                boundChoice = null
+            };
+            _choicePool.Add(slot);
+        }
+
+        return _choicePool[index];
+    }
+
+    private void OnPooledChoiceClicked(int poolIndex)
+    {
+        if (poolIndex < 0 || poolIndex >= _choicePool.Count) return;
+
+        DialogueChoice chosen = _choicePool[poolIndex].boundChoice;
+        if (chosen != null)
+        {
+            OnChoiceSelected(chosen);
+        }
     }
 
     private void OnChoiceSelected(DialogueChoice choice)
     {
+        if (AudioManager.Instance != null)
+        {
+            AudioManager.Instance.PlaySfx("SFX_UI_Click");
+        }
+
         if (!string.IsNullOrEmpty(choice.setPuzzleState) && GameStateManager.Instance != null)
         {
             GameStateManager.Instance.TriggerPuzzleState(choice.setPuzzleState);
         }
 
-        if (choicesPanel != null) choicesPanel.SetActive(false);
+        HideChoicesPanel();
 
         if (string.IsNullOrEmpty(choice.nextDialogueID))
         {
@@ -449,6 +667,20 @@ public class DialogueManager : MonoBehaviour
         {
             PlaySequence(choice.nextDialogueID);
         }
+    }
+
+    private void HideChoicesPanel()
+    {
+        for (int i = 0; i < _choicePool.Count; i++)
+        {
+            if (_choicePool[i] != null && _choicePool[i].button != null)
+            {
+                _choicePool[i].boundChoice = null;
+                _choicePool[i].button.gameObject.SetActive(false);
+            }
+        }
+
+        if (choicesPanel != null) choicesPanel.SetActive(false);
     }
 
     private void FinishCurrentSequenceAndEnd()
@@ -481,12 +713,11 @@ public class DialogueManager : MonoBehaviour
         IsDialogueActive = false;
         currentSequence = null;
 
-        if (choicesPanel != null) choicesPanel.SetActive(false);
+        HideChoicesPanel();
         if (dialogueText != null) dialogueText.text = string.Empty;
         if (nameText != null) nameText.text = string.Empty;
         if (portraitImage != null) portraitImage.gameObject.SetActive(false);
-        if (leftCharacterDisplay != null) leftCharacterDisplay.Hide(0f);
-        if (rightCharacterDisplay != null) rightCharacterDisplay.Hide(0f);
+        HideAllStageCharactersImmediate();
         if (stageRoot != null) stageRoot.SetActive(false);
         if (dialoguePanel != null) dialoguePanel.SetActive(false);
 

@@ -143,6 +143,9 @@ public class PlayerController : MonoBehaviour
         if (StoryCardUIController.Instance != null && StoryCardUIController.Instance.IsShowing)
             return true;
 
+        if (VideoCutsceneController.Instance != null && VideoCutsceneController.Instance.IsPlaying)
+            return true;
+
         // Khóa di chuyển khi người chơi đang giải mini-game Hộp cầu chì hoặc Tủ thuốc
         if (FuseBoxUIController.Instance != null && FuseBoxUIController.Instance.IsOpen)
             return true;

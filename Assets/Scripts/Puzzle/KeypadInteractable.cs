@@ -50,6 +50,12 @@ public class KeypadInteractable : MonoBehaviour
     [Tooltip("Nếu bật, tự động gọi GameStateManager.SaveGameProgress() ngay sau khi mở khóa và trao thưởng.")]
     [SerializeField] private bool autoSaveOnSolved = true;
 
+    [Tooltip("Tùy chọn: vật phẩm manh mối cốt truyện trao đúng 1 lần khi mở khóa (VD: Ch1_AnhBeGai — chống nhân bản).")]
+    [SerializeField] private ItemData rewardItemOnSolved;
+
+    [Tooltip("Nếu bật, tự động gọi Chapter1Director.NotifyGirlPhotoInspected() ngay sau khi mở két sắt lần đầu.")]
+    [SerializeField] private bool notifyChapter1GirlPhotoOnSolved = false;
+
     [Header("Sự kiện phản hồi (SFX / Animation / Đổi Sprite / Hội thoại)")]
     [Tooltip("Chạy đúng 1 lần ngay khi người chơi nhập đúng mật mã mở khóa.")]
     [SerializeField] private UnityEvent onSolved;
@@ -90,13 +96,11 @@ public class KeypadInteractable : MonoBehaviour
     private void Update()
     {
         // 1. Tương tác bằng phím PC khi nhân vật đang đứng trong vùng Trigger
-#if ENABLE_LEGACY_INPUT_MANAGER
-        if (_isPlayerInRange && Input.GetKeyDown(interactKey))
+        if (_isPlayerInRange && WasInteractKeyPressed())
         {
             TryInteract();
             return;
         }
-#endif
 
         // 2. Tương tác bằng click chuột (PC) hoặc chạm trực tiếp (Mobile) lên Collider2D
         if (!allowDirectClickOrTouch || _collider2D == null || !_collider2D.enabled)
@@ -194,8 +198,28 @@ public class KeypadInteractable : MonoBehaviour
             return false;
         }
 
-        // Chặn mở Keypad khi đang mở bảng Soi manh mối
+        // Chặn mở Keypad khi đang mở bảng Soi manh mối, Cài đặt, StoryCard hoặc 2 mini-game Chương 1
         if (ItemInspectUIController.Instance != null && ItemInspectUIController.Instance.IsOpen)
+        {
+            return false;
+        }
+
+        if (SettingsUIController.Instance != null && SettingsUIController.Instance.IsOpen)
+        {
+            return false;
+        }
+
+        if (StoryCardUIController.Instance != null && StoryCardUIController.Instance.IsShowing)
+        {
+            return false;
+        }
+
+        if (FuseBoxUIController.Instance != null && FuseBoxUIController.Instance.IsOpen)
+        {
+            return false;
+        }
+
+        if (MedicineCabinetUIController.Instance != null && MedicineCabinetUIController.Instance.IsOpen)
         {
             return false;
         }
@@ -249,11 +273,19 @@ public class KeypadInteractable : MonoBehaviour
             }
         }
 
-        // Bước 2: Trao vật phẩm thưởng (nếu có cấu hình)
+        // Bước 2: Trao vật phẩm thưởng cũ (nếu có) và rewardItemOnSolved (chống nhân bản)
         if (rewardItem != null && !string.IsNullOrEmpty(rewardItem.itemId) && InventoryManager.Instance != null)
         {
             int safeQuantity = Mathf.Max(1, rewardQuantity);
-            InventoryManager.Instance.AddItem(rewardItem.itemId, safeQuantity);
+            InventoryManager.Instance.AddItem(rewardItem, safeQuantity);
+        }
+
+        if (rewardItemOnSolved != null
+            && !string.IsNullOrEmpty(rewardItemOnSolved.itemId)
+            && InventoryManager.Instance != null
+            && !InventoryManager.Instance.HasItem(rewardItemOnSolved.itemId))
+        {
+            InventoryManager.Instance.AddItem(rewardItemOnSolved, 1);
         }
 
         // Bước 3: Tự động lưu tiến độ để tránh mất đồng bộ giữa trạng thái mở khóa và phần thưởng
@@ -262,8 +294,31 @@ public class KeypadInteractable : MonoBehaviour
             GameStateManager.Instance.SaveGameProgress();
         }
 
-        // Bước 4: Phát sự kiện phản hồi trên Inspector
+        // Bước 4: Phát sự kiện phản hồi trên Inspector & thông báo Chapter1Director nếu là Két sắt Phòng Cô Chủ
         onSolved?.Invoke();
+
+        if (notifyChapter1GirlPhotoOnSolved && Chapter1Director.Instance != null)
+        {
+            Chapter1Director.Instance.NotifyGirlPhotoInspected();
+        }
+    }
+
+    private bool WasInteractKeyPressed()
+    {
+#if ENABLE_INPUT_SYSTEM
+        Keyboard keyboard = Keyboard.current;
+        if (keyboard != null && interactKey == KeyCode.E && keyboard.eKey.wasPressedThisFrame)
+        {
+            return true;
+        }
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+        if (Input.GetKeyDown(interactKey))
+        {
+            return true;
+        }
+#endif
+        return false;
     }
 
     private void HandleClosedWithoutSolving()

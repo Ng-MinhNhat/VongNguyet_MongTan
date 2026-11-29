@@ -1,0 +1,26 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2f6b858ab6714f34d85fc13053f3494e, type: 3}
+  m_Name: Ch1_AnhBeGai
+  m_EditorClassIdentifier: Assembly-CSharp::ItemData
+  itemId: Ch1_AnhBeGai
+  displayName: "\u1EA2nh b\xE9 g\xE1i k\u1EB9p t\xF3c \u0111\u1ECF"
+  icon: {fileID: 7482667652216324306, guid: 311925a002f4447b3a28927169b83ea6, type: 3}
+  description: "B\u1EE9c \u1EA3nh c\u0169 c\u1EA5t k\u1EF9 b\xEAn trong k\xE9t s\u1EAFt
+    Ph\xF2ng C\xF4 Ch\u1EE7."
+  category: 0
+  isStackable: 0
+  isInspectable: 1
+  inspectSprite: {fileID: 0}
+  inspectDescription: "B\u1EE9c \u1EA3nh c\u0169 ch\u1EE5p m\u1ED9t b\xE9 g\xE1i
+    \u0111eo chi\u1EBFc k\u1EB9p t\xF3c m\xE0u \u0111\u1ECF \u0111\u1EE9ng tr\u01B0\u1EDBc
+    bi\u1EC7t th\u1EF1."

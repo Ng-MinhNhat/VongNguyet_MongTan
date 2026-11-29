@@ -103,7 +103,13 @@ public class MainMenuController : MonoBehaviour
 
     private void Update()
     {
-        // Chống xung đột Escape cùng frame: nếu bảng Settings đang mở hoặc vừa đóng -> không đóng nhầm Popup xác nhận
+        // Chống xung đột Escape cùng frame: nếu bảng nhập tên hoặc bảng Settings đang mở / vừa đóng -> không đóng nhầm Popup xác nhận
+        if (NameInputPopupController.Instance != null
+            && (NameInputPopupController.Instance.IsOpen || NameInputPopupController.Instance.LastClosedFrame == Time.frameCount))
+        {
+            return;
+        }
+
         if (SettingsUIController.Instance != null
             && (SettingsUIController.Instance.IsOpen || SettingsUIController.Instance.LastClosedFrame == Time.frameCount))
         {
@@ -174,14 +180,14 @@ public class MainMenuController : MonoBehaviour
 
         PlayUiClickSfx();
 
-        // Nếu đã có file Save và có gán Popup xác nhận -> hỏi xác nhận trước khi xóa tiến độ cũ
+        // Nếu đã có file Save và có gán Popup xác nhận -> hỏi xác nhận trước, CHƯA xóa file Save ở bước này
         if (GameStateManager.HasSaveFile() && confirmNewGamePanel != null)
         {
             SetGameObjectActiveSafe(confirmNewGamePanel, true);
             return;
         }
 
-        StartNewGame();
+        OpenNameInputOrStartNewGame();
     }
 
     private void OnSettingsClicked()
@@ -208,7 +214,10 @@ public class MainMenuController : MonoBehaviour
 
         PlayUiClickSfx();
         SetGameObjectActiveSafe(confirmNewGamePanel, false);
-        StartNewGame();
+
+        // CHƯA xóa file Save cũ ở đây: nếu người chơi đổi ý bấm Hủy / Escape tại Popup nhập tên,
+        // tiến độ Save cũ của họ vẫn được bảo toàn nguyên vẹn
+        OpenNameInputOrStartNewGame();
     }
 
     private void OnConfirmNewGameNoClicked()
@@ -222,7 +231,19 @@ public class MainMenuController : MonoBehaviour
         SetGameObjectActiveSafe(confirmNewGamePanel, false);
     }
 
-    private void StartNewGame()
+    private void OpenNameInputOrStartNewGame()
+    {
+        if (NameInputPopupController.Instance != null)
+        {
+            NameInputPopupController.Instance.Open(StartNewGameWithPlayerName);
+            return;
+        }
+
+        // Fallback an toàn nếu MainMenu chưa chạy Generator sinh NameInputCanvas -> tránh Softlock nút Chơi mới
+        StartNewGameWithPlayerName(PlayerProfile.GetDisplayName());
+    }
+
+    private void StartNewGameWithPlayerName(string playerName)
     {
         if (_isTransitioning)
         {
@@ -235,6 +256,8 @@ public class MainMenuController : MonoBehaviour
             return;
         }
 
+        // Chỉ lưu tên nhân vật mới và xóa file Save cũ tại thời điểm người chơi thực sự bấm "BẮT ĐẦU"
+        PlayerProfile.SetDisplayName(playerName, true);
         GameStateManager.DeleteSaveFileStatic();
         GameSessionLaunchContext.SetPendingLaunchMode(SessionLaunchMode.NewGame);
         BeginSceneTransition();

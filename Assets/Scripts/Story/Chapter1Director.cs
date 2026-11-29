@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.Video;
 
 /// <summary>
 /// Các mốc tiến trình cốt truyện chính của Chương 1 (State Machine).
@@ -28,6 +29,7 @@ public class Chapter1Director : MonoBehaviour
     private const string FlagDaDenHomestay = "Da_Den_Homestay";
     private const string FlagNhanChiaKhoaKho = "Nhan_Chia_Khoa_Kho";
     private const string FlagDaDocBaiBaoCu = "Da_Doc_Bai_Bao_Cu";
+    private const string FlagSanSangNguDem1 = "San_Sang_Ngu_Dem_1";
     private const string FlagKhamPhaBietThu = "Kham_Pha_Biet_Thu";
     private const string FlagDaDocNhatKyCoChu = "Da_Doc_Nhat_Ky_Co_Chu";
     private const string FlagDaXemAnhBeGai = "Da_Xem_Anh_Be_Gai";
@@ -70,6 +72,10 @@ public class Chapter1Director : MonoBehaviour
     [Tooltip("Tệp JSON Scene 06 - Sáng ngày 6 & Kết cục Chương 1.")]
     [SerializeField] private string scene06File = "Scene06_KetCuc";
 
+    [Header("Video Cutscene")]
+    [Tooltip("Video cắt cảnh chuyển tiếp khi lái xe từ Trạm dừng chân lên đèo Mệnh Khư (để trống sẽ tự chạy chế độ Fallback).")]
+    [SerializeField] private VideoClip driveToMountainPassClip;
+
     private DialogueManager _subscribedDialogueManager;
 
     private void Awake()
@@ -99,7 +105,18 @@ public class Chapter1Director : MonoBehaviour
 
         if (autoStartStoryOnSceneLoad)
         {
-            StartOrResumeChapter1();
+            // Chống lặp cắt cảnh khi Load Save:
+            // - Nếu tiến độ là NotStarted (Chơi mới) -> tự động chạy mở đầu Scene01_TramDungChan / "tram_dung_chan_start".
+            // - Nếu đang Load Save giữa chừng (Night1, Day2_3, Day4, Day5, Day6...) -> CHỈ đồng bộ CurrentStage, KHÔNG phát lại mở đầu.
+            if (CurrentStage == Chapter1Stage.NotStarted)
+            {
+                CurrentStage = Chapter1Stage.Day1_TramDungChan;
+                ShowCardThenDialogue("NGÀY 1", "Trạm dừng chân dưới chân đèo...", scene01File, "tram_dung_chan_start");
+            }
+            else
+            {
+                Debug.Log($"[Chapter1Director] Đã đồng bộ mốc Load Save: {CurrentStage} (không phát lại cắt cảnh mở đầu).");
+            }
         }
     }
 
@@ -163,16 +180,20 @@ public class Chapter1Director : MonoBehaviour
                     "Cơn bão kéo đến...",
                     scene03File,
                     "cup_dien_bat_ngo",
-                    onDark: () => PlayBgmSafe(GameplayMansionBgmId)
+                    onDark: () =>
+                    {
+                        // Dịch chuyển sang Sảnh chính ngay lúc StoryCard che đen hoàn toàn để không chớp hình
+                        TeleportRoomInstantSafe("Ch1_SanhChinh");
+                        PlayBgmSafe(GameplayMansionBgmId);
+                    }
                 );
                 break;
 
             case Chapter1Stage.Night1_CauChi_Gameplay:
-                // Đang ở giai đoạn giải đố cầu chì & tìm mẩu báo; nếu đã đọc báo cũ thì chuyển thẳng sang Ngày 2-3
+                // Giữ nguyên ở Đêm 1 để người chơi tự quay về Phòng Ngủ tương tác với Giường ngủ mới sang Ngày 2
                 if (HasStoryFlag(FlagDaDocBaiBaoCu))
                 {
-                    CurrentStage = Chapter1Stage.Day2_3_KhamPha_Gameplay;
-                    ShowCardThenDialogue("NGÀY 2 – 3", "Mắc kẹt trong khu biệt thự", scene04File, "sang_ngay_2_quan_gia_di");
+                    Debug.Log("[Chapter1Director] Đã đọc mẩu báo Đêm 1 — hãy quay về Phòng Ngủ tương tác với Giường ngủ để sang Ngày 2.");
                 }
                 break;
 
@@ -181,7 +202,13 @@ public class Chapter1Director : MonoBehaviour
                 if (HasBothDay2Clues() && !HasStoryFlag(FlagBatDauTimThuoc))
                 {
                     CurrentStage = Chapter1Stage.Day4_PhongYTe_Gameplay;
-                    ShowCardThenDialogue("NGÀY 4", "Dằn vặt", scene05File, "ngay_4_van_nguyet_sot");
+                    ShowCardThenDialogue(
+                        "NGÀY 4",
+                        "Dằn vặt",
+                        scene05File,
+                        "ngay_4_van_nguyet_sot",
+                        onDark: () => TeleportRoomInstantSafe("Ch1_PhongNgu")
+                    );
                 }
                 break;
 
@@ -190,11 +217,23 @@ public class Chapter1Director : MonoBehaviour
                 break;
 
             case Chapter1Stage.Day5_LuQuet:
-                ShowCardThenDialogue("ĐÊM NGÀY 5", "Đỉnh điểm", scene05File, "ngay_5_dinh_diem_lu_quet");
+                ShowCardThenDialogue(
+                    "ĐÊM NGÀY 5",
+                    "Đỉnh điểm",
+                    scene05File,
+                    "ngay_5_dinh_diem_lu_quet",
+                    onDark: () => TeleportRoomInstantSafe("Ch1_PhongNgu")
+                );
                 break;
 
             case Chapter1Stage.Day6_KetCuc:
-                ShowCardThenDialogue("SÁNG NGÀY 6", "Bên bờ suối", scene06File, "ngay_6_tinh_day");
+                ShowCardThenDialogue(
+                    "SÁNG NGÀY 6",
+                    "Bên bờ suối",
+                    scene06File,
+                    "ngay_6_tinh_day",
+                    onDark: HideAllRoomsForCutsceneSafe
+                );
                 break;
 
             case Chapter1Stage.Completed:
@@ -213,6 +252,27 @@ public class Chapter1Director : MonoBehaviour
 
         CurrentStage = Chapter1Stage.Night1_CauChi_Gameplay;
         StartDialogueSafe(scene03File, "tim_thay_bai_bao");
+    }
+
+    /// <summary>
+    /// Gọi khi người chơi về Phòng Ngủ tương tác với Giường ngủ sau khi đã sửa cầu chì và đọc mẩu báo cũ ở Đêm 1.
+    /// Chống ngủ sớm (phải có Da_Doc_Bai_Bao_Cu) và chống ngủ lặp (chưa có Kham_Pha_Biet_Thu).
+    /// </summary>
+    public void NotifyNight1SleepCompleted()
+    {
+        if (!HasStoryFlag(FlagDaDocBaiBaoCu) || HasStoryFlag(FlagKhamPhaBietThu))
+        {
+            return;
+        }
+
+        CurrentStage = Chapter1Stage.Day2_3_KhamPha_Gameplay;
+        ShowCardThenDialogue(
+            "NGÀY 2",
+            "Biệt thự im ắng đến kỳ lạ...",
+            scene04File,
+            "sang_ngay_2_quan_gia_di",
+            onDark: () => TeleportRoomInstantSafe("Ch1_PhongNgu")
+        );
     }
 
     /// <summary>Gọi khi người chơi đọc Nhật ký cô chủ ở Ngày 2-3 (chặn gọi lặp nếu đã có cờ Da_Doc_Nhat_Ky_Co_Chu).</summary>
@@ -265,7 +325,23 @@ public class Chapter1Director : MonoBehaviour
             && string.Equals(finishedDialogueId, "end_scene", StringComparison.Ordinal))
         {
             CurrentStage = Chapter1Stage.Day1_DenHomestay;
-            ShowCardThenDialogue("ĐÈO MỆNH KHƯ", "Trên đường lên đồi Mộng Mơ...", scene02File, "tren_duong_deo");
+
+            // Phát Video Cutscene chuyển cảnh (hoặc chế độ Fallback nếu chưa gắn clip) trước khi mở Scene02_BietThu
+            if (VideoCutsceneController.Instance != null)
+            {
+                VideoCutsceneController.Instance.PlayCutscene(
+                    driveToMountainPassClip,
+                    "ĐÈO MỆNH KHƯ",
+                    "Chiếc xe lao vào màn mưa dày đặc hướng lên đồi Mộng Mơ...",
+                    () => ShowCardThenDialogue("ĐÈO MỆNH KHƯ", "Trên đường lên đồi Mộng Mơ...", scene02File, "tren_duong_deo")
+                );
+            }
+            else
+            {
+                // Fallback an toàn cho Scene cũ chưa dựng VideoCutsceneCanvas
+                ShowCardThenDialogue("ĐÈO MỆNH KHƯ", "Trên đường lên đồi Mộng Mơ...", scene02File, "tren_duong_deo");
+            }
+
             return;
         }
 
@@ -278,7 +354,12 @@ public class Chapter1Director : MonoBehaviour
                 "Cơn bão kéo đến...",
                 scene03File,
                 "cup_dien_bat_ngo",
-                onDark: () => PlayBgmSafe(GameplayMansionBgmId)
+                onDark: () =>
+                {
+                    // Dịch chuyển tức thì trong lúc StoryCard đang tối đen để tránh chớp hình khi đổi phòng
+                    TeleportRoomInstantSafe("Ch1_SanhChinh");
+                    PlayBgmSafe(GameplayMansionBgmId);
+                }
             );
             return;
         }
@@ -286,20 +367,33 @@ public class Chapter1Director : MonoBehaviour
         if (CurrentStage == Chapter1Stage.Night1_CauChi_Gameplay
             && string.Equals(finishedDialogueId, "end_scene_bai_bao", StringComparison.Ordinal))
         {
-            CurrentStage = Chapter1Stage.Day2_3_KhamPha_Gameplay;
-            ShowCardThenDialogue("NGÀY 2 – 3", "Mắc kẹt trong khu biệt thự", scene04File, "sang_ngay_2_quan_gia_di");
+            // KHÔNG nhảy thẳng sang Ngày 2 ngay sau khi đọc báo:
+            // Giữ nguyên ở Đêm 1, lưu cờ sẵn sàng đi ngủ để người chơi tự đi bộ về Phòng Ngủ tương tác với Giường ngủ
+            if (GameStateManager.Instance != null)
+            {
+                GameStateManager.Instance.SetPuzzleState(FlagSanSangNguDem1, true);
+                GameStateManager.Instance.SaveGameProgress();
+            }
+
+            Debug.Log("[Chapter1Director] Đã hoàn tất mẩu báo Đêm 1 — hãy quay về Phòng Ngủ tương tác với Giường ngủ để nghỉ ngơi sang Ngày 2.");
             return;
         }
 
         if (CurrentStage == Chapter1Stage.Day2_3_KhamPha_Gameplay
             && string.Equals(finishedDialogueId, "end_scene_manh_moi", StringComparison.Ordinal))
         {
-            // Điều kiện KHÔNG phân biệt thứ tự ở Ngày 2–3:
+            // Điều kiện KHÔNG phân biệt thứ tự ở Ngày 2:
             // Người chơi có thể tìm Nhật ký trước hoặc Ảnh bé gái trước; chỉ chuyển sang Ngày 4 khi ĐÃ CÓ ĐỦ CẢ 2 cờ
             if (HasBothDay2Clues() && !HasStoryFlag(FlagBatDauTimThuoc) && !HasStoryFlag(FlagVuotQuaNgay4))
             {
                 CurrentStage = Chapter1Stage.Day4_PhongYTe_Gameplay;
-                ShowCardThenDialogue("NGÀY 4", "Dằn vặt", scene05File, "ngay_4_van_nguyet_sot");
+                ShowCardThenDialogue(
+                    "NGÀY 4",
+                    "Dằn vặt",
+                    scene05File,
+                    "ngay_4_van_nguyet_sot",
+                    onDark: () => TeleportRoomInstantSafe("Ch1_PhongNgu")
+                );
             }
 
             return;
@@ -309,7 +403,13 @@ public class Chapter1Director : MonoBehaviour
             && string.Equals(finishedDialogueId, "end_scene_ha_sot", StringComparison.Ordinal))
         {
             CurrentStage = Chapter1Stage.Day5_LuQuet;
-            ShowCardThenDialogue("ĐÊM NGÀY 5", "Đỉnh điểm", scene05File, "ngay_5_dinh_diem_lu_quet");
+            ShowCardThenDialogue(
+                "ĐÊM NGÀY 5",
+                "Đỉnh điểm",
+                scene05File,
+                "ngay_5_dinh_diem_lu_quet",
+                onDark: () => TeleportRoomInstantSafe("Ch1_PhongNgu")
+            );
             return;
         }
 
@@ -317,7 +417,13 @@ public class Chapter1Director : MonoBehaviour
             && string.Equals(finishedDialogueId, "end_scene_lu_quet", StringComparison.Ordinal))
         {
             CurrentStage = Chapter1Stage.Day6_KetCuc;
-            ShowCardThenDialogue("SÁNG NGÀY 6", "Bên bờ suối", scene06File, "ngay_6_tinh_day");
+            ShowCardThenDialogue(
+                "SÁNG NGÀY 6",
+                "Bên bờ suối",
+                scene06File,
+                "ngay_6_tinh_day",
+                onDark: HideAllRoomsForCutsceneSafe
+            );
             return;
         }
 
@@ -404,6 +510,22 @@ public class Chapter1Director : MonoBehaviour
         }
     }
 
+    private static void TeleportRoomInstantSafe(string targetRoomId)
+    {
+        if (RoomTransitionManager.Instance != null && !string.IsNullOrEmpty(targetRoomId))
+        {
+            RoomTransitionManager.Instance.TeleportInstantToRoom(targetRoomId);
+        }
+    }
+
+    private static void HideAllRoomsForCutsceneSafe()
+    {
+        if (RoomTransitionManager.Instance != null)
+        {
+            RoomTransitionManager.Instance.HideAllRoomsForCutscene();
+        }
+    }
+
     private static bool HasStoryFlag(string flagId)
     {
         return GameStateManager.Instance != null && GameStateManager.Instance.GetPuzzleState(flagId);
@@ -431,4 +553,90 @@ public class Chapter1Director : MonoBehaviour
             _subscribedDialogueManager = null;
         }
     }
+
+#if UNITY_EDITOR
+    // ================= CÔNG CỤ DEBUG NHẢY MỐC NHANH TRONG UNITY INSPECTOR =================
+
+    [ContextMenu("Debug: Nhảy tới Đêm 1")]
+    private void DebugJumpToNight1()
+    {
+        if (!ValidateEditorDebugJump()) return;
+
+        GameStateManager.Instance.SetPuzzleState(FlagDaDenHomestay, true);
+        GameStateManager.Instance.SetPuzzleState(FlagNhanChiaKhoaKho, true);
+        CurrentStage = ResolveCurrentStageFromState();
+        Debug.Log($"[Chapter1Director][Debug] Đã nhảy tới Đêm 1 (CurrentStage = {CurrentStage}). Có thể test nối cầu chì & đọc báo tại Phòng Kho.");
+    }
+
+    [ContextMenu("Debug: Nhảy tới Ngày 2")]
+    private void DebugJumpToDay2_3()
+    {
+        if (!ValidateEditorDebugJump()) return;
+
+        GameStateManager.Instance.SetPuzzleState(FlagDaDenHomestay, true);
+        GameStateManager.Instance.SetPuzzleState(FlagNhanChiaKhoaKho, true);
+        GameStateManager.Instance.SetPuzzleState("Da_Noi_Cau_Chi", true);
+        GameStateManager.Instance.SetPuzzleState(FlagDaDocBaiBaoCu, true);
+        GameStateManager.Instance.SetPuzzleState(FlagSanSangNguDem1, true);
+        GameStateManager.Instance.SetPuzzleState(FlagKhamPhaBietThu, true);
+        CurrentStage = ResolveCurrentStageFromState();
+        Debug.Log($"[Chapter1Director][Debug] Đã nhảy tới Ngày 2 (CurrentStage = {CurrentStage}). Đã mở khóa cửa Phòng Cô Chủ.");
+    }
+
+    [ContextMenu("Debug: Nhảy tới Ngày 4")]
+    private void DebugJumpToDay4()
+    {
+        if (!ValidateEditorDebugJump()) return;
+
+        GameStateManager.Instance.SetPuzzleState(FlagDaDenHomestay, true);
+        GameStateManager.Instance.SetPuzzleState(FlagNhanChiaKhoaKho, true);
+        GameStateManager.Instance.SetPuzzleState("Da_Noi_Cau_Chi", true);
+        GameStateManager.Instance.SetPuzzleState(FlagDaDocBaiBaoCu, true);
+        GameStateManager.Instance.SetPuzzleState(FlagKhamPhaBietThu, true);
+        GameStateManager.Instance.SetPuzzleState(FlagDaDocNhatKyCoChu, true);
+        GameStateManager.Instance.SetPuzzleState(FlagDaXemAnhBeGai, true);
+        GameStateManager.Instance.SetPuzzleState(FlagBatDauTimThuoc, true);
+        CurrentStage = ResolveCurrentStageFromState();
+        Debug.Log($"[Chapter1Director][Debug] Đã nhảy tới Ngày 4 (CurrentStage = {CurrentStage}). Đã mở khóa Phòng Y Tế và cho phép đưa thuốc cho Vân Nguyệt.");
+    }
+
+    [ContextMenu("Debug: Nhảy tới Ngày 6 Bờ suối")]
+    private void DebugJumpToDay6Lakeside()
+    {
+        if (!ValidateEditorDebugJump()) return;
+
+        GameStateManager.Instance.SetPuzzleState(FlagDaDenHomestay, true);
+        GameStateManager.Instance.SetPuzzleState(FlagNhanChiaKhoaKho, true);
+        GameStateManager.Instance.SetPuzzleState("Da_Noi_Cau_Chi", true);
+        GameStateManager.Instance.SetPuzzleState(FlagDaDocBaiBaoCu, true);
+        GameStateManager.Instance.SetPuzzleState(FlagKhamPhaBietThu, true);
+        GameStateManager.Instance.SetPuzzleState(FlagDaDocNhatKyCoChu, true);
+        GameStateManager.Instance.SetPuzzleState(FlagDaXemAnhBeGai, true);
+        GameStateManager.Instance.SetPuzzleState(FlagBatDauTimThuoc, true);
+        GameStateManager.Instance.SetPuzzleState(FlagVuotQuaNgay4, true);
+        GameStateManager.Instance.SetPuzzleState(FlagMainBiNgat, true);
+
+        CurrentStage = Chapter1Stage.Day6_KetCuc;
+        Debug.Log("[Chapter1Director][Debug] Đã nhảy tới Ngày 6 Bờ suối — kích hoạt Scene06_KetCuc / ngay_6_tinh_day.");
+        ShowCardThenDialogue("SÁNG NGÀY 6", "Bên bờ suối", scene06File, "ngay_6_tinh_day", onDark: HideAllRoomsForCutsceneSafe);
+    }
+
+    private bool ValidateEditorDebugJump()
+    {
+        if (!Application.isPlaying)
+        {
+            Debug.LogWarning("[Chapter1Director][Debug] Hãy vào Play Mode trước khi dùng lệnh Debug nhảy mốc.");
+            return false;
+        }
+
+        if (GameStateManager.Instance == null)
+        {
+            Debug.LogWarning("[Chapter1Director][Debug] Không tìm thấy GameStateManager.Instance trong Scene.");
+            return false;
+        }
+
+        TrySubscribeDialogueEvents();
+        return true;
+    }
+#endif
 }

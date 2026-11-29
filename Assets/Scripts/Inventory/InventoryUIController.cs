@@ -206,6 +206,11 @@ public class InventoryUIController : MonoBehaviour
             return;
         }
 
+        if (VideoCutsceneController.Instance != null && VideoCutsceneController.Instance.IsPlaying)
+        {
+            return;
+        }
+
         // Chặn phím tắt Kho đồ khi đang mở mini-game Hộp cầu chì hoặc Tủ thuốc
         if (FuseBoxUIController.Instance != null && FuseBoxUIController.Instance.IsOpen)
         {
@@ -426,6 +431,11 @@ public class InventoryUIController : MonoBehaviour
         }
 
         if (StoryCardUIController.Instance != null && StoryCardUIController.Instance.IsShowing)
+        {
+            return;
+        }
+
+        if (VideoCutsceneController.Instance != null && VideoCutsceneController.Instance.IsPlaying)
         {
             return;
         }

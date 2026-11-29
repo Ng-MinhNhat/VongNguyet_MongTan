@@ -244,6 +244,13 @@ public class PauseMenuController : MonoBehaviour
             return true;
         }
 
+        // Chống xung đột Escape cùng frame: nếu Video Cutscene đang phát HOẶC vừa bấm Esc bỏ qua ở đúng frame hiện tại -> không mở nhầm Pause Menu
+        if (VideoCutsceneController.Instance != null
+            && (VideoCutsceneController.Instance.IsPlaying || VideoCutsceneController.Instance.LastClosedFrame == Time.frameCount))
+        {
+            return true;
+        }
+
         // Ưu tiên tầng 1 (Inspect): chặn mở Pause khi bảng Soi đang mở hoặc vừa đóng ở đúng frame hiện tại
         if (ItemInspectUIController.Instance != null
             && (ItemInspectUIController.Instance.IsOpen || ItemInspectUIController.Instance.LastClosedFrame == Time.frameCount))

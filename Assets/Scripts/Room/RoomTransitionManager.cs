@@ -234,6 +234,78 @@ public class RoomTransitionManager : MonoBehaviour
         _hasInitializedRoom = true;
     }
 
+    /// <summary>
+    /// Dịch chuyển tức thì không Fade sang targetRoomId (dùng bên trong callback onScreenFullyDark của StoryCard
+    /// khi màn hình đang đen hoàn toàn để đổi phòng âm thầm mà tuyệt đối không bị chớp hình).
+    /// </summary>
+    public void TeleportInstantToRoom(string targetRoomId, string spawnPointId = "")
+    {
+        if (string.IsNullOrEmpty(targetRoomId))
+        {
+            Debug.LogWarning("[RoomTransitionManager] TeleportInstantToRoom nhận targetRoomId rỗng.");
+            return;
+        }
+
+        if (_roomLookup.Count == 0 && rooms != null && rooms.Count > 0)
+        {
+            BuildRoomLookup();
+        }
+
+        if (!_roomLookup.TryGetValue(targetRoomId, out RoomNode targetRoom) || targetRoom == null)
+        {
+            Debug.LogWarning($"[RoomTransitionManager] TeleportInstantToRoom không tìm thấy phòng '{targetRoomId}' trong danh sách rooms.");
+            return;
+        }
+
+        if (_transitionCoroutine != null)
+        {
+            StopCoroutine(_transitionCoroutine);
+            _transitionCoroutine = null;
+        }
+
+        ResetFadeStateImmediate();
+        IsTransitioning = false;
+
+        // Tắt toàn bộ các phòng khác, bật phòng đích và đưa Player về đúng SpawnPoint (hoặc SpawnPoints[0]/tâm phòng)
+        DeactivateAllRoomsExcept(targetRoom);
+        string resolvedSpawnId = string.IsNullOrEmpty(spawnPointId) ? DefaultSpawnId : spawnPointId;
+        ApplyRoomSwitchAndTeleport(targetRoom, resolvedSpawnId);
+    }
+
+    /// <summary>
+    /// Tắt tạm toàn bộ các phòng biệt thự trong Scene khi chiếu cắt cảnh ngoài trời (VD: Sáng Ngày 6 - Bên bờ suối),
+    /// tránh lộ nền phòng Greybox/biệt thự phía sau khung thoại.
+    /// </summary>
+    public void HideAllRoomsForCutscene()
+    {
+        if (_transitionCoroutine != null)
+        {
+            StopCoroutine(_transitionCoroutine);
+            _transitionCoroutine = null;
+        }
+
+        ResetFadeStateImmediate();
+        IsTransitioning = false;
+
+        if (_playerRigidbody != null)
+        {
+            _playerRigidbody.linearVelocity = Vector2.zero;
+        }
+
+        if (rooms != null)
+        {
+            for (int i = 0; i < rooms.Count; i++)
+            {
+                if (rooms[i] != null)
+                {
+                    rooms[i].SetRoomActive(false);
+                }
+            }
+        }
+
+        _currentRoom = null;
+    }
+
     /// <summary>Kiểm tra nhanh phòng có tồn tại trong bảng tra cứu O(1) hay không.</summary>
     public bool HasRoom(string roomId)
     {

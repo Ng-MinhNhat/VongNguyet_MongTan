@@ -19,9 +19,9 @@ public class GameStateManager : MonoBehaviour
 {
     public static GameStateManager Instance { get; private set; }
 
-    private const int CurrentSaveVersion = 1;
+    private const int CurrentSchemaVersion = 1;
     private const string DefaultChapterId = "Ch1";
-    private const string DefaultPlayerName = "Main";
+    private const string DefaultChapterLabel = "Chương 1: Mộng Tàn";
     private const string SaveFileName = "vongnguyet_save.json";
 
     [Header("Cấu hình Lưu / Tải")]
@@ -319,7 +319,8 @@ public class GameStateManager : MonoBehaviour
     public void SetPlayerName(string name)
     {
         EnsureSaveDataIntegrity(currentSaveData);
-        currentSaveData.playerName = string.IsNullOrWhiteSpace(name) ? DefaultPlayerName : name.Trim();
+        PlayerProfile.SetDisplayName(name, true);
+        currentSaveData.playerName = PlayerProfile.GetDisplayName();
     }
 
     // ================= LƯU / TẢI / ĐẶT LẠI DỮ LIỆU =================
@@ -330,7 +331,15 @@ public class GameStateManager : MonoBehaviour
         {
             EnsureSaveDataIntegrity(currentSaveData);
 
-            currentSaveData.saveVersion = CurrentSaveVersion;
+            // Đọc saveVersion cao nhất giữa RAM và file hiện có trên đĩa rồi tăng 1 để so sánh xung đột Cloud Save
+            int existingDiskVersion = ReadExistingSaveVersionFromDisk();
+            int baseSaveVersion = Mathf.Max(0, Mathf.Max(currentSaveData.saveVersion, existingDiskVersion));
+            currentSaveData.schemaVersion = CurrentSchemaVersion;
+            currentSaveData.saveVersion = baseSaveVersion + 1;
+            currentSaveData.lastSavedUtc = DateTime.UtcNow.ToString("o");
+            currentSaveData.playerName = PlayerProfile.GetDisplayName();
+            currentSaveData.chapterLabel = ResolveCurrentChapterLabel();
+
             currentSaveData.chapterId = string.IsNullOrWhiteSpace(currentSaveData.chapterId)
                 ? DefaultChapterId
                 : currentSaveData.chapterId;
@@ -422,9 +431,18 @@ public class GameStateManager : MonoBehaviour
                 return;
             }
 
+            // Tương thích ngược: file Save cũ chưa lưu playerName thì giữ nguyên tên trong PlayerProfile hiện tại
+            string loadedPlayerName = loaded.playerName;
+
             // Chống null cho mọi danh sách để tương thích ngược với file Save phiên bản cũ
             EnsureSaveDataIntegrity(loaded);
             currentSaveData = loaded;
+
+            if (!string.IsNullOrEmpty(loadedPlayerName))
+            {
+                PlayerProfile.SetDisplayName(loadedPlayerName, true);
+                currentSaveData.playerName = PlayerProfile.GetDisplayName();
+            }
 
             // Nạp ngược puzzleStages vào Dictionary nội bộ (bỏ qua entry rỗng do Edge Case JsonUtility)
             _puzzleStages.Clear();
@@ -529,9 +547,13 @@ public class GameStateManager : MonoBehaviour
             data = currentSaveData;
         }
 
-        if (data.saveVersion <= 0) data.saveVersion = CurrentSaveVersion;
+        if (data.schemaVersion <= 0) data.schemaVersion = CurrentSchemaVersion;
+        if (data.saveVersion < 0) data.saveVersion = 0;
+        if (data.lastSavedUtc == null) data.lastSavedUtc = string.Empty;
+        if (string.IsNullOrWhiteSpace(data.chapterLabel)) data.chapterLabel = DefaultChapterLabel;
         if (string.IsNullOrWhiteSpace(data.chapterId)) data.chapterId = DefaultChapterId;
-        if (string.IsNullOrWhiteSpace(data.playerName)) data.playerName = DefaultPlayerName;
+        // Giữ nguyên chuỗi rỗng nếu Save cũ không có playerName để tránh ghi đè tên PlayerProfile bằng giá trị cũ
+        if (data.playerName == null) data.playerName = string.Empty;
         if (data.currentDay <= 0) data.currentDay = 1;
         if (data.currentRoomId == null) data.currentRoomId = string.Empty;
         if (data.currentSpawnPointId == null) data.currentSpawnPointId = string.Empty;
@@ -539,6 +561,61 @@ public class GameStateManager : MonoBehaviour
         if (data.puzzleStages == null) data.puzzleStages = new List<PuzzleStageEntry>();
         if (data.consumedWorldObjectIds == null) data.consumedWorldObjectIds = new List<string>();
         if (data.inventory == null) data.inventory = new List<InventorySlotData>();
+    }
+
+    private int ReadExistingSaveVersionFromDisk()
+    {
+        try
+        {
+            if (!File.Exists(SavePath))
+                return 0;
+
+            string existingJson = File.ReadAllText(SavePath);
+            if (string.IsNullOrWhiteSpace(existingJson))
+                return 0;
+
+            GameSaveData existingData = JsonUtility.FromJson<GameSaveData>(existingJson);
+            return existingData != null && existingData.saveVersion > 0 ? existingData.saveVersion : 0;
+        }
+        catch
+        {
+            // Nếu file cũ hỏng JSON thì coi như bản mới từ 0 để vẫn lưu đè an toàn
+            return 0;
+        }
+    }
+
+    private string ResolveCurrentChapterLabel()
+    {
+        if (Chapter1Director.Instance != null)
+        {
+            Chapter1Stage stage = Chapter1Director.Instance.ResolveCurrentStageFromState();
+            switch (stage)
+            {
+                case Chapter1Stage.Day1_TramDungChan:
+                    return "Chương 1 - Ngày 1: Trạm dừng chân";
+                case Chapter1Stage.Day1_DenHomestay:
+                    return "Chương 1 - Ngày 1: Đến biệt thự";
+                case Chapter1Stage.Night1_CauChi_Gameplay:
+                    return "Chương 1 - Đêm đầu tiên";
+                case Chapter1Stage.Day2_3_KhamPha_Gameplay:
+                    return "Chương 1 - Ngày 2";
+                case Chapter1Stage.Day4_PhongYTe_Gameplay:
+                    return "Chương 1 - Ngày 4";
+                case Chapter1Stage.Day5_LuQuet:
+                    return "Chương 1 - Đêm ngày 5";
+                case Chapter1Stage.Day6_KetCuc:
+                    return "Chương 1 - Sáng ngày 6";
+                case Chapter1Stage.Completed:
+                    return "Chương 1 - Hoàn thành";
+                case Chapter1Stage.NotStarted:
+                default:
+                    return DefaultChapterLabel;
+            }
+        }
+
+        return string.IsNullOrWhiteSpace(currentSaveData.chapterLabel)
+            ? DefaultChapterLabel
+            : currentSaveData.chapterLabel;
     }
 
     private void TryDeleteTempFile()

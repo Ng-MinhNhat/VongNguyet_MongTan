@@ -34,6 +34,21 @@ public class RoomDoor : MonoBehaviour
     [Tooltip("Tên trạng thái chuỗi xem là đã giải trong puzzleStages (mặc định: Solved).")]
     [SerializeField] private string requiredSolvedStageName = "Solved";
 
+    [Tooltip("Cờ cốt truyện (bool PuzzleState) bắt buộc có trong GameStateManager mới cho qua (VD: Kham_Pha_Biet_Thu, Bat_Dau_Tim_Thuoc).")]
+    [SerializeField] private string requiredPuzzleState = "";
+
+    [Tooltip("Mã vật phẩm bắt buộc có trong InventoryManager để mở cửa (VD: Ch1_ChiaKhoaKho).")]
+    [SerializeField] private string requiredItemId = "";
+
+    [Tooltip("Cờ lưu trạng thái đã mở khóa vĩnh viễn trong GameStateManager (VD: Da_Mo_Phong_Kho). Nếu đã có cờ này sẽ bỏ qua mọi kiểm tra khóa.")]
+    [SerializeField] private string unlockedStateKey = "";
+
+    [Tooltip("Nếu bật (true), trừ 1 vật phẩm requiredItemId ngay lần đầu mở khóa thành công (chỉ áp dụng khi có unlockedStateKey chống Softlock).")]
+    [SerializeField] private bool consumeRequiredItem = false;
+
+    [Tooltip("Thông báo gợi ý hiển thị / ghi log khi cửa đang bị khóa.")]
+    [SerializeField] private string lockedHintMessage = "Cửa đang bị khóa.";
+
     [Header("Sự kiện phản hồi (SFX / Hội thoại)")]
     [Tooltip("Phát khi cửa đang khóa vì câu đố điều kiện chưa được giải (gắn thoại báo khóa hoặc SFX lắc tay nắm).")]
     [SerializeField] private UnityEvent onDoorLocked;
@@ -65,13 +80,11 @@ public class RoomDoor : MonoBehaviour
     private void Update()
     {
         // 1. Tương tác bằng phím PC khi nhân vật đang đứng trong vùng Trigger của cửa
-#if ENABLE_LEGACY_INPUT_MANAGER
-        if (_isPlayerInRange && Input.GetKeyDown(interactKey))
+        if (_isPlayerInRange && WasInteractKeyPressed())
         {
             TryEnterDoor();
             return;
         }
-#endif
 
         // 2. Tương tác bằng bấm chuột (PC) hoặc chạm cảm ứng trực tiếp (Mobile) lên Collider2D
         if (!allowDirectClickOrTouch || _collider2D == null || !_collider2D.enabled)
@@ -169,8 +182,28 @@ public class RoomDoor : MonoBehaviour
             return false;
         }
 
-        // Chặn bước qua cửa khi đang mở bảng Soi manh mối
+        // Chặn bước qua cửa khi đang mở bảng Soi manh mối, bảng Cài đặt, StoryCard hoặc 2 mini-game Chương 1
         if (ItemInspectUIController.Instance != null && ItemInspectUIController.Instance.IsOpen)
+        {
+            return false;
+        }
+
+        if (SettingsUIController.Instance != null && SettingsUIController.Instance.IsOpen)
+        {
+            return false;
+        }
+
+        if (StoryCardUIController.Instance != null && StoryCardUIController.Instance.IsShowing)
+        {
+            return false;
+        }
+
+        if (FuseBoxUIController.Instance != null && FuseBoxUIController.Instance.IsOpen)
+        {
+            return false;
+        }
+
+        if (MedicineCabinetUIController.Instance != null && MedicineCabinetUIController.Instance.IsOpen)
         {
             return false;
         }
@@ -178,10 +211,9 @@ public class RoomDoor : MonoBehaviour
         _isProcessingDoor = true;
         try
         {
-            // Kiểm tra điều kiện câu đố mở khóa cửa (nếu có cấu hình)
-            if (!IsRequiredPuzzleSatisfied())
+            // Kiểm tra điều kiện mở khóa cửa (cờ đã mở khóa vĩnh viễn / cờ cốt truyện / chìa khóa trong kho đồ)
+            if (!CanPassOrUnlock())
             {
-                onDoorLocked?.Invoke();
                 return false;
             }
 
@@ -199,6 +231,114 @@ public class RoomDoor : MonoBehaviour
         {
             _isProcessingDoor = false;
         }
+    }
+
+    /// <summary>
+    /// Kiểm tra điều kiện đi qua / mở khóa cửa theo 4 bước an toàn.
+    /// Lưu ngay cờ unlockedStateKey vào GameStateManager ngay lần mở đầu tiên để chống Reverse Door Softlock
+    /// (không bao giờ bị khóa kẹt ngược lại hoặc yêu cầu lại chìa khóa đã tiêu thụ khi tải Save / quay lại phòng).
+    /// </summary>
+    private bool CanPassOrUnlock()
+    {
+        // Bước 1: Nếu cửa đã từng được mở khóa và lưu cờ unlockedStateKey -> cho đi qua tự do ngay lập tức
+        if (!string.IsNullOrEmpty(unlockedStateKey)
+            && GameStateManager.Instance != null
+            && GameStateManager.Instance.GetPuzzleState(unlockedStateKey))
+        {
+            return true;
+        }
+
+        // Bước 2: Kiểm tra điều kiện câu đố cũ (requiredSolvedPuzzleId) và cờ cốt truyện mới (requiredPuzzleState)
+        if (!IsRequiredPuzzleSatisfied())
+        {
+            NotifyDoorLocked();
+            return false;
+        }
+
+        if (!string.IsNullOrEmpty(requiredPuzzleState))
+        {
+            bool hasRequiredFlag = GameStateManager.Instance != null
+                                   && GameStateManager.Instance.GetPuzzleState(requiredPuzzleState);
+            if (!hasRequiredFlag)
+            {
+                NotifyDoorLocked();
+                return false;
+            }
+        }
+
+        // Bước 3: Kiểm tra vật phẩm chìa khóa trong InventoryManager (nếu cửa yêu cầu)
+        if (!string.IsNullOrEmpty(requiredItemId))
+        {
+            bool hasRequiredItem = InventoryManager.Instance != null
+                                   && InventoryManager.Instance.HasItem(requiredItemId);
+            if (!hasRequiredItem)
+            {
+                NotifyDoorLocked();
+                return false;
+            }
+        }
+
+        // Bước 4: Vượt qua đủ điều kiện và cửa có cấu hình khóa lưu trạng thái (unlockedStateKey)
+        if (!string.IsNullOrEmpty(unlockedStateKey))
+        {
+            // Chống Softlock: chỉ lưu cờ mở khóa & trừ vật phẩm khi phòng đích thực sự tồn tại trong RoomTransitionManager
+            if (!RoomTransitionManager.Instance.HasRoom(targetRoomId))
+            {
+                Debug.LogWarning($"[RoomDoor] Hủy mở khóa '{gameObject.name}' vì phòng đích '{targetRoomId}' chưa được đăng ký.");
+                return false;
+            }
+
+            // Lưu cờ unlockedStateKey ngay vào GameStateManager để lần sau mở tự do và giữ nguyên qua Save/Load
+            if (GameStateManager.Instance != null)
+            {
+                GameStateManager.Instance.SetPuzzleState(unlockedStateKey, true);
+                GameStateManager.Instance.SaveGameProgress();
+            }
+
+            if (consumeRequiredItem && !string.IsNullOrEmpty(requiredItemId) && InventoryManager.Instance != null)
+            {
+                InventoryManager.Instance.RemoveItem(requiredItemId, 1);
+            }
+
+            if (AudioManager.Instance != null)
+            {
+                AudioManager.Instance.PlaySfx("SFX_Keypad_Success");
+            }
+
+            Debug.Log($"[RoomDoor] Đã mở khóa cửa '{gameObject.name}' (lưu cờ '{unlockedStateKey}').");
+        }
+
+        return true;
+    }
+
+    private void NotifyDoorLocked()
+    {
+        if (AudioManager.Instance != null)
+        {
+            AudioManager.Instance.PlaySfx("SFX_Keypad_Error");
+        }
+
+        string hint = string.IsNullOrWhiteSpace(lockedHintMessage) ? "Cửa đang bị khóa." : lockedHintMessage;
+        Debug.Log($"[RoomDoor] {hint}");
+        onDoorLocked?.Invoke();
+    }
+
+    private bool WasInteractKeyPressed()
+    {
+#if ENABLE_INPUT_SYSTEM
+        Keyboard keyboard = Keyboard.current;
+        if (keyboard != null && interactKey == KeyCode.E && keyboard.eKey.wasPressedThisFrame)
+        {
+            return true;
+        }
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+        if (Input.GetKeyDown(interactKey))
+        {
+            return true;
+        }
+#endif
+        return false;
     }
 
     private bool IsRequiredPuzzleSatisfied()

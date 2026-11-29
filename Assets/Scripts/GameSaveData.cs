@@ -44,10 +44,15 @@ public class GameSaveData
     // ---- Biến rẽ nhánh ----
     public const string Branch_Helped_Little_Girl = "Branch_Helped_Little_Girl";
 
-    // ---- Dữ liệu lưu ----
-    public int saveVersion = 1;
+    // ---- Siêu dữ liệu Cloud-ready & Phiên bản ----
+    public int schemaVersion = 1;
+    public int saveVersion = 0;
+    public string lastSavedUtc = "";
+    public string chapterLabel = "Chương 1: Mộng Tàn";
+    public string playerName = "";
+
+    // ---- Dữ liệu lưu cốt lõi ----
     public string chapterId = "Ch1";
-    public string playerName = "Main";
     public int currentDay = 1;
     public string currentScene;
     public string currentRoomId = "";
