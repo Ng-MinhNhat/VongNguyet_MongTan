@@ -81,7 +81,9 @@ public class MainMenuController : MonoBehaviour
 
         if (AudioManager.Instance != null)
         {
-            AudioManager.Instance.PlayBgm("BGM_MainMenu");
+            // Màn hình chính chỉ phát nhạc nền chủ đề, tắt hẳn Ambience mưa/gió cũ khi quay về từ Gameplay
+            AudioManager.Instance.PlayBGM(AudioKeys.BGM_MainMenu);
+            AudioManager.Instance.StopAmbience(0.5f);
         }
     }
 
@@ -270,6 +272,8 @@ public class MainMenuController : MonoBehaviour
             return;
         }
 
+        PlayUiClickSfx();
+
 #if UNITY_EDITOR
         UnityEditor.EditorApplication.isPlaying = false;
 #else
@@ -405,7 +409,7 @@ public class MainMenuController : MonoBehaviour
     {
         if (AudioManager.Instance != null)
         {
-            AudioManager.Instance.PlaySfx("SFX_UI_Click");
+            AudioManager.Instance.PlaySFX(AudioKeys.SFX_UI_Click);
         }
     }
 

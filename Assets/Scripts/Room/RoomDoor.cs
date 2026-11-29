@@ -224,6 +224,11 @@ public class RoomDoor : MonoBehaviour
                 return false;
             }
 
+            if (AudioManager.Instance != null)
+            {
+                AudioManager.Instance.PlaySFX(AudioKeys.SFX_Door_Open);
+            }
+
             onDoorEntered?.Invoke();
             return RoomTransitionManager.Instance.TransitionToRoom(targetRoomId, targetSpawnPointId);
         }
@@ -240,6 +245,15 @@ public class RoomDoor : MonoBehaviour
     /// </summary>
     private bool CanPassOrUnlock()
     {
+        // Khóa mềm Đêm 1 (Whitelist Soft-Gating): chỉ mở trục Phòng Kho <-> Sảnh Chính <-> Hành Lang <-> Phòng Ngủ,
+        // giữ khóa toàn bộ các phòng Ngày 2-4 (Phòng Cô Chủ, Phòng Y Tế...) kèm SFX_Door_Locked và thoại nhắc về nghỉ
+        if (Chapter1Director.Instance != null && Chapter1Director.Instance.IsDoorBlockedByNight1SoftGate(targetRoomId))
+        {
+            NotifyDoorLocked();
+            Chapter1Director.Instance.ShowNight1LockedDoorDialogue();
+            return false;
+        }
+
         // Bước 1: Nếu cửa đã từng được mở khóa và lưu cờ unlockedStateKey -> cho đi qua tự do ngay lập tức
         if (!string.IsNullOrEmpty(unlockedStateKey)
             && GameStateManager.Instance != null
@@ -302,7 +316,7 @@ public class RoomDoor : MonoBehaviour
 
             if (AudioManager.Instance != null)
             {
-                AudioManager.Instance.PlaySfx("SFX_Keypad_Success");
+                AudioManager.Instance.PlaySFX(AudioKeys.SFX_Keypad_Success);
             }
 
             Debug.Log($"[RoomDoor] Đã mở khóa cửa '{gameObject.name}' (lưu cờ '{unlockedStateKey}').");
@@ -315,7 +329,7 @@ public class RoomDoor : MonoBehaviour
     {
         if (AudioManager.Instance != null)
         {
-            AudioManager.Instance.PlaySfx("SFX_Keypad_Error");
+            AudioManager.Instance.PlaySFX(AudioKeys.SFX_Door_Locked);
         }
 
         string hint = string.IsNullOrWhiteSpace(lockedHintMessage) ? "Cửa đang bị khóa." : lockedHintMessage;

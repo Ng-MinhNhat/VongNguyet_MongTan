@@ -63,8 +63,8 @@ public class RoomTransitionManager : MonoBehaviour
     [SerializeField] private CinemachineConfiner2D cameraConfiner;
 
     [Header("Âm thanh mặc định (Tùy chọn)")]
-    [Tooltip("Mã nhạc nền mặc định phát khi bắt đầu Scene gameplay (tra cứu từ AudioLibrary).")]
-    [SerializeField] private string defaultGameplayBgmId = "BGM_BietThu_BinhThuong";
+    [Tooltip("Mã nhạc nền mặc định phát khi Scene không có Chapter1Director (tra cứu qua AudioKeys / AudioLibrary).")]
+    [SerializeField] private string defaultGameplayBgmId = AudioKeys.BGM_Mansion_Calm;
 
     // Bảng tra cứu O(1) xây 1 lần trong Awake() — tuyệt đối không gọi Find() trong lúc chơi
     private readonly Dictionary<string, RoomNode> _roomLookup = new Dictionary<string, RoomNode>(StringComparer.OrdinalIgnoreCase);
@@ -103,9 +103,12 @@ public class RoomTransitionManager : MonoBehaviour
             TeleportImmediate(initialRoomId, initialSpawnPointId);
         }
 
-        if (AudioManager.Instance != null && !string.IsNullOrEmpty(defaultGameplayBgmId))
+        // Nếu Scene có Chapter1Director thì nhường quyền điều phối BGM/Ambience theo đúng mốc ngày cho Chapter1Director
+        if (Chapter1Director.Instance == null
+            && AudioManager.Instance != null
+            && !string.IsNullOrEmpty(defaultGameplayBgmId))
         {
-            AudioManager.Instance.PlayBgm(defaultGameplayBgmId);
+            AudioManager.Instance.PlayBGM(defaultGameplayBgmId);
         }
     }
 
@@ -158,10 +161,10 @@ public class RoomTransitionManager : MonoBehaviour
             InventoryUIController.Instance.ClosePopup();
         }
 
-        // Chỉ phát SFX chuyển cửa khi có hiệu ứng Fade (không phát khi Load Save âm thầm bằng TeleportImmediate)
+        // Chỉ phát SFX mở cửa khi chuyển phòng có Fade (cooldown 0.04s trong AudioManager tự chống phát lặp nếu RoomDoor vừa gọi)
         if (AudioManager.Instance != null)
         {
-            AudioManager.Instance.PlaySfx("SFX_Door_Transition");
+            AudioManager.Instance.PlaySFX(AudioKeys.SFX_Door_Open);
         }
 
         string safeSpawnId = string.IsNullOrEmpty(targetSpawnPointId) ? DefaultSpawnId : targetSpawnPointId;

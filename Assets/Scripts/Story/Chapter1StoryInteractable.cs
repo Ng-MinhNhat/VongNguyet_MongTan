@@ -196,16 +196,18 @@ public class Chapter1StoryInteractable : MonoBehaviour
 
     private bool ExecuteReadNewspaperInStorage()
     {
-        // Chống Sequence Break ở Phòng Kho: bắt buộc phải nối xong hộp cầu chì (Da_Noi_Cau_Chi)
-        // mới có ánh sáng để đọc mẩu báo cũ và kích hoạt chuyển sang Ngày 2-3
-        bool hasPower = GameStateManager.Instance != null && GameStateManager.Instance.GetPuzzleState(FlagDaNoiCauChi);
+        // Chống Sequence Break ở Phòng Kho: bắt buộc đã nối xong hộp cầu chì (DaSuaCauChi hoặc cờ cũ Da_Noi_Cau_Chi)
+        bool hasPower = GameStateManager.Instance != null
+                        && (GameStateManager.Instance.GetPuzzleState(FlagDaNoiCauChi)
+                            || GameStateManager.Instance.GetPuzzleState(Chapter1Director.FlagDaSuaCauChi));
         if (!hasPower)
         {
-            PlaySfxSafe("SFX_Keypad_Error");
+            PlaySfxSafe(AudioKeys.SFX_Keypad_Error);
             Debug.Log("[Chapter1StoryInteractable] Phòng kho tối om, cần sửa hộp cầu chì trước mới đọc được mẩu báo.");
             return false;
         }
 
+        PlaySfxSafe(AudioKeys.SFX_Paper_Rustle);
         GrantClueItemOnce(NewspaperItemId);
 
         if (Chapter1Director.Instance != null)
@@ -221,7 +223,8 @@ public class Chapter1StoryInteractable : MonoBehaviour
 
     private bool ExecuteReadOwnerDiary()
     {
-        // Thêm Nhật ký cô chủ vào túi đồ đúng 1 lần (chống nhân bản) rồi báo Chapter1Director
+        // Phát tiếng lật giấy và thêm Nhật ký cô chủ vào túi đồ đúng 1 lần (chống nhân bản) rồi báo Chapter1Director
+        PlaySfxSafe(AudioKeys.SFX_Paper_Rustle);
         GrantClueItemOnce(OwnerDiaryItemId);
 
         if (Chapter1Director.Instance != null)
@@ -253,14 +256,14 @@ public class Chapter1StoryInteractable : MonoBehaviour
         // 3. Kiểm tra đã lấy Thuốc hạ sốt ở Phòng Y Tế hay chưa
         if (InventoryManager.Instance == null || !InventoryManager.Instance.HasItem(FeverMedicineItemId))
         {
-            PlaySfxSafe("SFX_Keypad_Error");
+            PlaySfxSafe(AudioKeys.SFX_Keypad_Error);
             Debug.Log("[Chapter1StoryInteractable] Cần tìm Thuốc hạ sốt ở Phòng Y Tế trước.");
             return false;
         }
 
         // 4. Đủ thuốc: trừ vật phẩm, phát SFX và chuyển mạch cốt truyện hạ sốt Ngày 4 -> Đêm Ngày 5
         InventoryManager.Instance.RemoveItem(FeverMedicineItemId, 1);
-        PlaySfxSafe("SFX_Item_Pickup");
+        PlaySfxSafe(AudioKeys.SFX_Item_Pickup);
 
         if (Chapter1Director.Instance != null)
         {
@@ -272,22 +275,42 @@ public class Chapter1StoryInteractable : MonoBehaviour
 
     private bool ExecuteSleepInBedroomNight1()
     {
-        // Chống ngủ sớm: bắt buộc đã sửa cầu chì và đọc xong mẩu báo cũ (Da_Doc_Bai_Bao_Cu) ở Phòng Kho mới cho đi ngủ
-        bool hasReadNewspaper = GameStateManager.Instance != null && GameStateManager.Instance.GetPuzzleState(FlagDaDocBaiBaoCu);
-        if (!hasReadNewspaper)
+        // 1. Chưa sửa xong hộp cầu chì (kiểm tra cả cờ mới DaSuaCauChi và cờ cũ Da_Noi_Cau_Chi) -> hiện thoại nhắc kiểm tra hộp cầu chì
+        bool hasFixedFuseBox = GameStateManager.Instance != null
+                               && (GameStateManager.Instance.GetPuzzleState(Chapter1Director.FlagDaSuaCauChi)
+                                   || GameStateManager.Instance.GetPuzzleState(FlagDaNoiCauChi));
+        if (!hasFixedFuseBox)
         {
-            PlaySfxSafe("SFX_Keypad_Error");
-            Debug.Log("[Chapter1StoryInteractable] Chưa thể đi ngủ lúc này, cần kiểm tra hộp cầu chì và phòng kho trước.");
+            PlaySfxSafe(AudioKeys.SFX_Keypad_Error);
+            if (Chapter1Director.Instance != null)
+            {
+                Chapter1Director.Instance.ShowNight1BedNeedPowerDialogue();
+            }
+            Debug.Log("[Chapter1StoryInteractable] Ngoài kia vẫn đang cúp điện, phải kiểm tra hộp cầu chì trước.");
             return false;
         }
 
-        // Chống ngủ lặp: khi đã sang Ngày 2 và có cờ Kham_Pha_Biet_Thu thì không kích hoạt lại cắt cảnh sáng hôm sau
-        if (GameStateManager.Instance.GetPuzzleState(FlagKhamPhaBietThu))
+        // 2. Chống ngủ lặp: nếu đã hoàn thành Đêm 1 (DaHoanThanhDem1 hoặc Kham_Pha_Biet_Thu) thì không chuyển ngày lại
+        bool hasCompletedNight1 = GameStateManager.Instance.GetPuzzleState(Chapter1Director.FlagDaHoanThanhDem1)
+                                  || GameStateManager.Instance.GetPuzzleState(FlagKhamPhaBietThu);
+        if (hasCompletedNight1)
         {
             Debug.Log("[Chapter1StoryInteractable] Trời đã sáng rồi, cần đi khám phá biệt thự.");
             return false;
         }
 
+        // 3. Nếu đã sửa cầu chì nhưng chưa nói chuyện với Vân Nguyệt trong Phòng Ngủ -> kích hoạt thoại với Vân Nguyệt trước (chống Softlock)
+        bool hasTalkedToVanNguyet = GameStateManager.Instance.GetPuzzleState(Chapter1Director.FlagDaNoiChuyenVanNguyetDem1);
+        if (!hasTalkedToVanNguyet)
+        {
+            if (Chapter1Director.Instance != null)
+            {
+                Chapter1Director.Instance.TryTriggerNight1VanNguyetDialogueNow();
+            }
+            return false;
+        }
+
+        // 4. Đủ điều kiện (DaSuaCauChi && DaNoiChuyenVanNguyetDem1 && !DaHoanThanhDem1) -> chuyển sang Ngày 2
         if (Chapter1Director.Instance != null)
         {
             Chapter1Director.Instance.NotifyNight1SleepCompleted();
@@ -363,7 +386,7 @@ public class Chapter1StoryInteractable : MonoBehaviour
     {
         if (AudioManager.Instance != null && !string.IsNullOrEmpty(sfxId))
         {
-            AudioManager.Instance.PlaySfx(sfxId);
+            AudioManager.Instance.PlaySFX(sfxId);
         }
     }
 

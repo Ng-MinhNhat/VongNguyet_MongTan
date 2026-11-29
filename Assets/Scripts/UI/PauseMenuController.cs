@@ -339,7 +339,7 @@ public class PauseMenuController : MonoBehaviour
             return;
         }
 
-        if (hudPauseButton != null) hudPauseButton.onClick.AddListener(Pause);
+        if (hudPauseButton != null) hudPauseButton.onClick.AddListener(HandleHudPauseButtonClicked);
         if (resumeButton != null) resumeButton.onClick.AddListener(HandleResumeButtonClicked);
         if (saveButton != null) saveButton.onClick.AddListener(SaveGameManual);
         if (settingsButton != null) settingsButton.onClick.AddListener(OpenSettings);
@@ -355,13 +355,19 @@ public class PauseMenuController : MonoBehaviour
             return;
         }
 
-        if (hudPauseButton != null) hudPauseButton.onClick.RemoveListener(Pause);
+        if (hudPauseButton != null) hudPauseButton.onClick.RemoveListener(HandleHudPauseButtonClicked);
         if (resumeButton != null) resumeButton.onClick.RemoveListener(HandleResumeButtonClicked);
         if (saveButton != null) saveButton.onClick.RemoveListener(SaveGameManual);
         if (settingsButton != null) settingsButton.onClick.RemoveListener(OpenSettings);
         if (mainMenuButton != null) mainMenuButton.onClick.RemoveListener(HandleMainMenuButtonClicked);
 
         _areListenersRegistered = false;
+    }
+
+    private void HandleHudPauseButtonClicked()
+    {
+        PlayUiClickSfx();
+        Pause();
     }
 
     private void HandleResumeButtonClicked()
@@ -380,7 +386,7 @@ public class PauseMenuController : MonoBehaviour
     {
         if (AudioManager.Instance != null)
         {
-            AudioManager.Instance.PlaySfx("SFX_UI_Click");
+            AudioManager.Instance.PlaySFX(AudioKeys.SFX_UI_Click);
         }
     }
 

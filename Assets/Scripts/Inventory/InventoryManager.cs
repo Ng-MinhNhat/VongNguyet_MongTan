@@ -139,6 +139,12 @@ public class InventoryManager : MonoBehaviour
             };
         }
 
+        // Phát SFX nhặt đồ khi thêm vật phẩm trong gameplay (ImportSaveData ghi trực tiếp Dictionary nên không kêu khi Load Save)
+        if (AudioManager.Instance != null)
+        {
+            AudioManager.Instance.PlaySFX(AudioKeys.SFX_Item_Pickup);
+        }
+
         Debug.Log($"[InventoryManager] Đã thêm vật phẩm: {itemData.displayName} (x{amount})");
         OnInventoryChanged?.Invoke();
         return true;
@@ -273,7 +279,7 @@ public class InventoryManager : MonoBehaviour
 
         if (AudioManager.Instance != null)
         {
-            AudioManager.Instance.PlaySfx("SFX_Item_Combine");
+            AudioManager.Instance.PlaySFX(AudioKeys.SFX_Item_Pickup);
         }
 
         if (autoSaveOnCombine && GameStateManager.Instance != null)

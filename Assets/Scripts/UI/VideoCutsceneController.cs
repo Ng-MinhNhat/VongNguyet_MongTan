@@ -64,7 +64,7 @@ public class VideoCutsceneController : MonoBehaviour
     private Action _onCompleted;
     private Coroutine _fallbackCoroutine;
     private float _elapsedUnscaled;
-    private string _pausedBgmId = string.Empty;
+    private bool _didPauseBackgroundAudio;
     private bool _videoEventsSubscribed;
     private bool _skipListenerRegistered;
     private bool _audioSettingsSubscribed;
@@ -397,28 +397,22 @@ public class VideoCutsceneController : MonoBehaviour
 
     private void SuspendCurrentBgm()
     {
-        if (AudioManager.Instance != null && !string.IsNullOrEmpty(AudioManager.Instance.CurrentBgmId))
+        if (AudioManager.Instance != null)
         {
-            _pausedBgmId = AudioManager.Instance.CurrentBgmId;
-            AudioManager.Instance.StopBgm(0.2f);
-        }
-        else
-        {
-            _pausedBgmId = string.Empty;
+            // Tạm dừng cả BGM lẫn Ambience mà giữ nguyên tên track & vị trí phát
+            AudioManager.Instance.PauseBackgroundAudio();
+            _didPauseBackgroundAudio = true;
         }
     }
 
     private void RestoreSuspendedBgm()
     {
-        string trackToRestore = _pausedBgmId;
-        _pausedBgmId = string.Empty;
-
-        if (!string.IsNullOrEmpty(trackToRestore)
-            && AudioManager.Instance != null
-            && string.IsNullOrEmpty(AudioManager.Instance.CurrentBgmId))
+        if (_didPauseBackgroundAudio && AudioManager.Instance != null)
         {
-            AudioManager.Instance.PlayBgm(trackToRestore, 0.35f);
+            AudioManager.Instance.ResumeBackgroundAudio();
         }
+
+        _didPauseBackgroundAudio = false;
     }
 
     private void SyncVideoAudioVolume()

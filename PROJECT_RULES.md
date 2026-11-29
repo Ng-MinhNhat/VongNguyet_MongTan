@@ -53,3 +53,6 @@
 - **Chống Spam-click / Double-pickup:** Khóa cờ trạng thái ngay thời điểm bắt đầu tương tác, chặn kích hoạt khi `DialogueManager.Instance.IsDialogueActive == true`.
 - **Chống Item Respawn:** Vật phẩm ngoài bản đồ đã nhặt phải ghi ID vào `consumedWorldObjectIds` trong `GameStateManager`.
 - **Chống Softlock:** Không trừ vật phẩm cốt truyện (`ItemCategory.KeyItem`) trước khi xác nhận điều kiện giải đố thành công.
+## Hạn chế Skill trong Workspace Unity
+- KHÔNG kích hoạt skill `verify` (không tự chạy lệnh build/runtime Unity qua terminal khi Unity Editor đang mở).
+- KHÔNG kích hoạt skill `durable-test-collateral`; tuyệt đối không tự ý tạo file `.asmdef` hay thư mục Unity Test Framework nếu không được yêu cầu trực tiếp.

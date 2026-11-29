@@ -308,7 +308,7 @@ public class KeypadUIController : MonoBehaviour
 
         if (AudioManager.Instance != null)
         {
-            AudioManager.Instance.PlaySfx("SFX_Keypad_Press");
+            AudioManager.Instance.PlaySFX(AudioKeys.SFX_Keypad_Beep);
         }
 
         if (_currentSession.autoSubmitWhenFull && _inputBuffer.Length >= _activeMaxDigits)
@@ -329,7 +329,7 @@ public class KeypadUIController : MonoBehaviour
 
         if (AudioManager.Instance != null)
         {
-            AudioManager.Instance.PlaySfx("SFX_Keypad_Press");
+            AudioManager.Instance.PlaySFX(AudioKeys.SFX_Keypad_Beep);
         }
     }
 
@@ -347,7 +347,7 @@ public class KeypadUIController : MonoBehaviour
 
             if (AudioManager.Instance != null)
             {
-                AudioManager.Instance.PlaySfx("SFX_Keypad_Press");
+                AudioManager.Instance.PlaySFX(AudioKeys.SFX_Keypad_Beep);
             }
         }
     }
@@ -382,7 +382,7 @@ public class KeypadUIController : MonoBehaviour
 
         if (AudioManager.Instance != null)
         {
-            AudioManager.Instance.PlaySfx("SFX_Keypad_Error");
+            AudioManager.Instance.PlaySFX(AudioKeys.SFX_Keypad_Error);
         }
 
         // Chống Softlock: try/finally bảo đảm luôn mở khóa _isInputLocked dù Coroutine bị dừng giữa chừng
@@ -415,7 +415,7 @@ public class KeypadUIController : MonoBehaviour
 
         if (AudioManager.Instance != null)
         {
-            AudioManager.Instance.PlaySfx("SFX_Keypad_Success");
+            AudioManager.Instance.PlaySFX(AudioKeys.SFX_Keypad_Success);
         }
 
         bool completedNormally = false;
@@ -621,6 +621,11 @@ public class KeypadUIController : MonoBehaviour
 
     private void HandleCloseButtonClicked()
     {
+        if (AudioManager.Instance != null)
+        {
+            AudioManager.Instance.PlaySFX(AudioKeys.SFX_UI_Click);
+        }
+
         Close(true);
     }
 

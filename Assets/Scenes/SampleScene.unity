@@ -12026,11 +12026,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 30a3e5eccab9c014e9e7074854301b27, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::AudioManager
+  audioLibraries:
+  - {fileID: 11400000, guid: fe2089c907914c549adf6a1b3443ccb5, type: 2}
   audioLibrary: {fileID: 11400000, guid: 7fb9c7fea1f607949a5fea6eacbf43f3, type: 2}
   bgmSourceA: {fileID: 1219636272}
   bgmSourceB: {fileID: 1306409273}
+  ambSourceA: {fileID: 0}
+  ambSourceB: {fileID: 0}
   sfxSource: {fileID: 240772784}
   defaultCrossfadeDuration: 0.8
+  ambienceVolumeMultiplier: 0.85
+  sfxCooldownSeconds: 0.04
 --- !u!4 &670036236
 Transform:
   m_ObjectHideFlags: 0

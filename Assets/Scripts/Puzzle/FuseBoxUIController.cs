@@ -167,7 +167,10 @@ public class FuseBoxUIController : MonoBehaviour
         StopAutoCloseCoroutine();
         _isClosingAfterSolve = false;
 
-        IsSolved = GameStateManager.Instance != null && GameStateManager.Instance.GetPuzzleState(SolvedFlagId);
+        // Kiểm tra cả cờ mới DaSuaCauChi lẫn cờ cũ Da_Noi_Cau_Chi để tương thích 100% file Save cũ và không bắt sửa lại cầu chì
+        IsSolved = GameStateManager.Instance != null
+                   && (GameStateManager.Instance.GetPuzzleState(SolvedFlagId)
+                       || GameStateManager.Instance.GetPuzzleState(Chapter1Director.FlagDaSuaCauChi));
 
         if (hintText != null && string.IsNullOrEmpty(hintText.text))
         {
@@ -223,7 +226,7 @@ public class FuseBoxUIController : MonoBehaviour
 
         if (AudioManager.Instance != null)
         {
-            AudioManager.Instance.PlaySfx("SFX_Keypad_Press");
+            AudioManager.Instance.PlaySFX(AudioKeys.SFX_Fuse_Switch);
         }
 
         if (IsPatternMatched())
@@ -259,12 +262,15 @@ public class FuseBoxUIController : MonoBehaviour
         if (GameStateManager.Instance != null)
         {
             GameStateManager.Instance.SetPuzzleState(SolvedFlagId, true);
+            GameStateManager.Instance.SetPuzzleState(Chapter1Director.FlagDaSuaCauChi, true);
             GameStateManager.Instance.SaveGameProgress();
         }
 
-        if (AudioManager.Instance != null)
+        // Nếu Scene không có Chapter1Director (test độc lập) mới phát SFX_Power_On tại đây;
+        // còn trong mạch Chương 1, Chapter1Director.HandleFuseBoxSolved() sẽ phát đồng bộ SFX_Power_On + đổi BGM tránh kêu đúp 2 lần
+        if (Chapter1Director.Instance == null && AudioManager.Instance != null)
         {
-            AudioManager.Instance.PlaySfx("SFX_Keypad_Success");
+            AudioManager.Instance.PlaySFX(AudioKeys.SFX_Power_On);
         }
 
         if (statusText != null)
@@ -388,7 +394,7 @@ public class FuseBoxUIController : MonoBehaviour
     {
         if (AudioManager.Instance != null)
         {
-            AudioManager.Instance.PlaySfx("SFX_UI_Click");
+            AudioManager.Instance.PlaySFX(AudioKeys.SFX_UI_Click);
         }
 
         Close();

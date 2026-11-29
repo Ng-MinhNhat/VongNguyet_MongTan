@@ -1,151 +1,139 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 /// <summary>
-/// Bản ghi một bản nhạc nền (BGM) trong thư viện âm thanh.
-/// Cho phép để trống AudioClip trong giai đoạn Greybox mà không gây lỗi runtime.
+/// Bản ghi một mục âm thanh (BGM, Ambience hoặc SFX) trong AudioLibrary.
+/// Dùng [FormerlySerializedAs("id")] để tương thích ngược 100% với tệp AudioLibrary_Ch1.asset cũ.
+/// Cho phép để trống AudioClip trong giai đoạn Greybox / đang đổ asset mà không lỗi runtime.
 /// </summary>
 [Serializable]
-public class BgmEntry
+public class AudioEntry
 {
-    [Tooltip("Mã định danh nhạc nền dùng để gọi qua AudioManager.PlayBgm (VD: bgm_mainmenu, bgm_phongngu).")]
-    public string id;
+    [FormerlySerializedAs("id")]
+    [Tooltip("Mã định danh duy nhất dùng để gọi qua AudioManager (VD: BGM_MainMenu, AMB_Rain_Heavy, SFX_UI_Click).")]
+    public string key;
 
-    [Tooltip("Tệp âm thanh nhạc nền. Có thể để trống ở giai đoạn Greybox.")]
+    [Tooltip("Tệp âm thanh AudioClip. Có thể để trống nếu chưa nạp asset thật.")]
     public AudioClip clip;
 
-    [Tooltip("Âm lượng gốc của bản nhạc này trước khi nhân với Master và BGM Volume.")]
-    [Range(0f, 1f)]
+    [Tooltip("Âm lượng gốc của mục âm thanh này trước khi nhân với Master và BGM/SFX Volume (0..1.5).")]
+    [Range(0f, 1.5f)]
     public float defaultVolume = 1f;
 
-    [Tooltip("Lặp lại vô hạn khi phát hết bản nhạc.")]
+    [Tooltip("Lặp lại vô hạn (áp dụng cho BGM/Ambience).")]
     public bool loop = true;
-}
 
-/// <summary>
-/// Bản ghi một hiệu ứng âm thanh (SFX) trong thư viện âm thanh.
-/// </summary>
-[Serializable]
-public class SfxEntry
-{
-    [Tooltip("Mã định danh hiệu ứng dùng để gọi qua AudioManager.PlaySfx (VD: sfx_ui_click, sfx_pickup, sfx_keypad_beep).")]
-    public string id;
-
-    [Tooltip("Tệp âm thanh hiệu ứng. Có thể để trống ở giai đoạn Greybox.")]
-    public AudioClip clip;
-
-    [Tooltip("Âm lượng gốc của hiệu ứng này trước khi nhân với Master và SFX Volume.")]
-    [Range(0f, 1f)]
-    public float defaultVolume = 1f;
-
-    [Tooltip("Biên độ ngẫu nhiên cao độ (Pitch) để âm thanh bấm phím/bước chân nghe tự nhiên hơn (0 = giữ nguyên 1.0).")]
+    [Tooltip("Biên độ ngẫu nhiên cao độ riêng cho SFX này (0 = dùng pitchJitter mặc định khi gọi PlaySFX).")]
     [Range(0f, 0.3f)]
     public float pitchVariance = 0f;
 }
 
 /// <summary>
-/// ScriptableObject tập trung toàn bộ dữ liệu nhạc nền (BGM) và hiệu ứng (SFX) của dự án.
-/// Xây dựng bảng tra cứu Dictionary O(1) không dùng LINQ để tối ưu GC khi phát âm thanh.
+/// ScriptableObject tập trung dữ liệu âm thanh theo từng Chapter (BGM, Ambience, SFX) giúp dễ mở rộng sang Chapter 2, 3.
+/// Đổ dữ liệu vào Dictionary trong BuildLookup() để tra cứu O(1), tuyệt đối không duyệt vòng lặp tuyến tính lúc chơi.
 /// </summary>
-[CreateAssetMenu(fileName = "AudioLibrary", menuName = "Vong Nguyet/Audio/Audio Library")]
+[CreateAssetMenu(fileName = "AudioLibrary_Chapter1", menuName = "Vong Nguyet/Audio/Audio Library")]
 public class AudioLibrary : ScriptableObject
 {
     [Header("Danh sách Nhạc nền (BGM)")]
-    [Tooltip("Toàn bộ các bản nhạc nền theo màn hình và từng phòng/Chapter.")]
-    [SerializeField] private List<BgmEntry> bgmEntries = new List<BgmEntry>();
+    [Tooltip("Toàn bộ các bản nhạc nền theo màn hình và từng phân đoạn Chapter.")]
+    [SerializeField] private List<AudioEntry> bgmEntries = new List<AudioEntry>();
+
+    [Header("Danh sách Âm thanh môi trường (Ambience)")]
+    [Tooltip("Âm thanh nền chạy song song với BGM (VD: mưa rơi, gió bão, biệt thự tĩnh lặng, suối chảy).")]
+    [SerializeField] private List<AudioEntry> ambienceEntries = new List<AudioEntry>();
 
     [Header("Danh sách Hiệu ứng âm thanh (SFX)")]
-    [Tooltip("Toàn bộ hiệu ứng tương tác UI, cửa, ổ khóa, nhặt vật phẩm và ghép đồ.")]
-    [SerializeField] private List<SfxEntry> sfxEntries = new List<SfxEntry>();
+    [Tooltip("Toàn bộ hiệu ứng tương tác UI, cửa, ổ khóa, cầu chì, nhặt đồ và sự kiện cốt truyện.")]
+    [SerializeField] private List<AudioEntry> sfxEntries = new List<AudioEntry>();
 
-    // Cache tra cứu O(1) không phân biệt hoa thường — khởi tạo 1 lần bằng BuildCache(), không dùng LINQ
-    private readonly Dictionary<string, BgmEntry> _bgmCache = new Dictionary<string, BgmEntry>(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, SfxEntry> _sfxCache = new Dictionary<string, SfxEntry>(StringComparer.OrdinalIgnoreCase);
-    private bool _isCacheBuilt;
+    // Bảng tra cứu O(1) không phân biệt hoa thường — khởi tạo 1 lần trong BuildLookup(), không dùng LINQ
+    private readonly Dictionary<string, AudioEntry> _bgmLookup = new Dictionary<string, AudioEntry>(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, AudioEntry> _ambienceLookup = new Dictionary<string, AudioEntry>(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, AudioEntry> _sfxLookup = new Dictionary<string, AudioEntry>(StringComparer.OrdinalIgnoreCase);
+    private bool _isLookupBuilt;
 
     private void OnEnable()
     {
-        _isCacheBuilt = false;
+        _isLookupBuilt = false;
     }
 
 #if UNITY_EDITOR
     private void OnValidate()
     {
-        // Đánh dấu cần nạp lại cache nếu người dùng vừa sửa danh sách trong Unity Inspector
-        _isCacheBuilt = false;
+        // Đánh dấu cần nạp lại bảng tra cứu mỗi khi chỉnh danh sách trên Inspector
+        _isLookupBuilt = false;
     }
 #endif
 
-    /// <summary>Xây dựng lại bảng tra cứu O(1) cho toàn bộ BGM và SFX bằng vòng lặp for (không sinh rác GC).</summary>
+    /// <summary>Đổ toàn bộ danh sách BGM, Ambience và SFX vào Dictionary để tra cứu O(1) không sinh rác GC.</summary>
+    public void BuildLookup()
+    {
+        PopulateDictionary(bgmEntries, _bgmLookup);
+        PopulateDictionary(ambienceEntries, _ambienceLookup);
+        PopulateDictionary(sfxEntries, _sfxLookup);
+        _isLookupBuilt = true;
+    }
+
+    /// <summary>Tên gọi tương thích ngược với bản cũ — chuyển tiếp thẳng sang BuildLookup().</summary>
     public void BuildCache()
     {
-        _bgmCache.Clear();
-        if (bgmEntries != null)
-        {
-            for (int i = 0; i < bgmEntries.Count; i++)
-            {
-                BgmEntry entry = bgmEntries[i];
-                if (entry == null || string.IsNullOrWhiteSpace(entry.id))
-                {
-                    continue;
-                }
-
-                string key = entry.id.Trim();
-                _bgmCache[key] = entry;
-            }
-        }
-
-        _sfxCache.Clear();
-        if (sfxEntries != null)
-        {
-            for (int i = 0; i < sfxEntries.Count; i++)
-            {
-                SfxEntry entry = sfxEntries[i];
-                if (entry == null || string.IsNullOrWhiteSpace(entry.id))
-                {
-                    continue;
-                }
-
-                string key = entry.id.Trim();
-                _sfxCache[key] = entry;
-            }
-        }
-
-        _isCacheBuilt = true;
+        BuildLookup();
     }
 
-    /// <summary>Tra cứu an toàn một bản nhạc nền theo ID. Tự gọi BuildCache() nếu chưa khởi tạo.</summary>
-    public bool TryGetBgm(string id, out BgmEntry entry)
+    /// <summary>Tra cứu O(1) một bản nhạc nền theo key.</summary>
+    public bool TryGetBgm(string key, out AudioEntry entry)
     {
-        if (string.IsNullOrWhiteSpace(id))
+        return TryGetFromLookup(_bgmLookup, key, out entry);
+    }
+
+    /// <summary>Tra cứu O(1) một âm thanh môi trường (Ambience) theo key.</summary>
+    public bool TryGetAmbience(string key, out AudioEntry entry)
+    {
+        return TryGetFromLookup(_ambienceLookup, key, out entry);
+    }
+
+    /// <summary>Tra cứu O(1) một hiệu ứng âm thanh (SFX) theo key.</summary>
+    public bool TryGetSfx(string key, out AudioEntry entry)
+    {
+        return TryGetFromLookup(_sfxLookup, key, out entry);
+    }
+
+    private bool TryGetFromLookup(Dictionary<string, AudioEntry> lookup, string key, out AudioEntry entry)
+    {
+        if (string.IsNullOrWhiteSpace(key))
         {
             entry = null;
             return false;
         }
 
-        if (!_isCacheBuilt)
+        if (!_isLookupBuilt)
         {
-            BuildCache();
+            BuildLookup();
         }
 
-        return _bgmCache.TryGetValue(id.Trim(), out entry);
+        return lookup.TryGetValue(key.Trim(), out entry);
     }
 
-    /// <summary>Tra cứu an toàn một hiệu ứng âm thanh theo ID. Tự gọi BuildCache() nếu chưa khởi tạo.</summary>
-    public bool TryGetSfx(string id, out SfxEntry entry)
+    private static void PopulateDictionary(List<AudioEntry> sourceList, Dictionary<string, AudioEntry> targetLookup)
     {
-        if (string.IsNullOrWhiteSpace(id))
+        targetLookup.Clear();
+        if (sourceList == null)
         {
-            entry = null;
-            return false;
+            return;
         }
 
-        if (!_isCacheBuilt)
+        for (int i = 0; i < sourceList.Count; i++)
         {
-            BuildCache();
-        }
+            AudioEntry entry = sourceList[i];
+            if (entry == null || string.IsNullOrWhiteSpace(entry.key))
+            {
+                continue;
+            }
 
-        return _sfxCache.TryGetValue(id.Trim(), out entry);
+            targetLookup[entry.key.Trim()] = entry;
+        }
     }
 }

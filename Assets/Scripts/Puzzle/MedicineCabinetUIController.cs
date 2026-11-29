@@ -213,11 +213,17 @@ public class MedicineCabinetUIController : MonoBehaviour
             return;
         }
 
+        // Phát SFX chọn lọ thuốc ngay khi người chơi bấm vào bất kỳ lọ nào
+        if (AudioManager.Instance != null)
+        {
+            AudioManager.Instance.PlaySFX(AudioKeys.SFX_Medicine_Pick);
+        }
+
         if (bottleIndex != correctBottleIndex)
         {
             if (AudioManager.Instance != null)
             {
-                AudioManager.Instance.PlaySfx("SFX_Keypad_Error");
+                AudioManager.Instance.PlaySFX(AudioKeys.SFX_Keypad_Error);
             }
 
             if (statusText != null)
@@ -250,7 +256,7 @@ public class MedicineCabinetUIController : MonoBehaviour
 
         if (AudioManager.Instance != null)
         {
-            AudioManager.Instance.PlaySfx("SFX_Item_Pickup");
+            AudioManager.Instance.PlaySFX(AudioKeys.SFX_Keypad_Success);
         }
 
         if (statusText != null)
@@ -373,7 +379,7 @@ public class MedicineCabinetUIController : MonoBehaviour
     {
         if (AudioManager.Instance != null)
         {
-            AudioManager.Instance.PlaySfx("SFX_UI_Click");
+            AudioManager.Instance.PlaySFX(AudioKeys.SFX_UI_Click);
         }
 
         Close();

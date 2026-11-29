@@ -247,6 +247,26 @@ public class DialogueManager : MonoBehaviour
         PlaySequence(sequenceID);
     }
 
+    /// <summary>
+    /// Phát trực tiếp một DialogueSequence khai báo sẵn trong C# (không cần nạp tệp JSON ngoài, tránh tạo rác GC khi cache sẵn).
+    /// Dùng cho thoại nhắc nhở ngắn, khóa cửa mềm và các đoạn hội thoại điều hướng Đêm 1.
+    /// </summary>
+    public void StartInlineDialogue(DialogueSequence sequence)
+    {
+        if (sequence == null || sequence.lines == null || sequence.lines.Count == 0)
+        {
+            return;
+        }
+
+        if (IsDialogueActive)
+        {
+            return;
+        }
+
+        HideAllStageCharactersImmediate();
+        PlaySequenceDirect(sequence, sequence.dialogueID);
+    }
+
     private void PlaySequence(string sequenceID)
     {
         DialogueSequence found = database.sequences.Find(s => s.dialogueID == sequenceID);
@@ -257,8 +277,13 @@ public class DialogueManager : MonoBehaviour
             return;
         }
 
+        PlaySequenceDirect(found, sequenceID);
+    }
+
+    private void PlaySequenceDirect(DialogueSequence found, string fallbackSequenceId)
+    {
         currentSequence = found;
-        _currentDialogueId = !string.IsNullOrEmpty(found.dialogueID) ? found.dialogueID : sequenceID;
+        _currentDialogueId = !string.IsNullOrEmpty(found.dialogueID) ? found.dialogueID : fallbackSequenceId;
         lineIndex = 0;
         IsDialogueActive = true;
         dialogueStartedFrame = Time.frameCount;
@@ -274,11 +299,11 @@ public class DialogueManager : MonoBehaviour
 
         if (choicesPanel != null) choicesPanel.SetActive(false);
 
-        OnDialogueStarted?.Invoke(sequenceID);
+        OnDialogueStarted?.Invoke(_currentDialogueId);
 
         if (currentSequence.lines == null || currentSequence.lines.Count == 0)
         {
-            Debug.LogWarning($"[DialogueManager] Sequence '{sequenceID}' có 0 dòng thoại (lines rỗng). Kiểm tra lại file JSON hoặc [System.Serializable] trong DialogueData.cs!");
+            Debug.LogWarning($"[DialogueManager] Sequence '{_currentDialogueId}' có 0 dòng thoại (lines rỗng). Kiểm tra lại file JSON hoặc [System.Serializable] trong DialogueData.cs!");
             ShowChoicesOrEnd();
             return;
         }
@@ -649,7 +674,7 @@ public class DialogueManager : MonoBehaviour
     {
         if (AudioManager.Instance != null)
         {
-            AudioManager.Instance.PlaySfx("SFX_UI_Click");
+            AudioManager.Instance.PlaySFX(AudioKeys.SFX_UI_Click);
         }
 
         if (!string.IsNullOrEmpty(choice.setPuzzleState) && GameStateManager.Instance != null)
