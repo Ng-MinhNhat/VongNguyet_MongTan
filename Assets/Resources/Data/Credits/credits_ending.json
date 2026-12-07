@@ -1,0 +1,41 @@
+{
+  "gameTitle": "VỌNG NGUYỆT: MỘNG TÀN",
+  "scrollSpeed": 85.0,
+  "skipUnlockDelay": 3.0,
+  "finalMessageDuration": 5.0,
+  "sections": [
+    {
+      "role": "PHÁT TRIỂN & LẬP TRÌNH",
+      "names": ["Nguyễn Minh Nhật", "Đỗ Huy Thắng"]
+    },
+    {
+      "role": "KỸ THUẬT & GIAO DIỆN (UI)",
+      "names": ["Nguyễn Minh Nhật"]
+    },
+    {
+      "role": "KỊCH BẢN & THIẾT KẾ CÂU ĐỐ",
+      "names": ["Nguyễn Minh Nhật", "Đỗ Huy Thắng"]
+    },
+    {
+      "role": "ÂM THANH & TÀI NGUYÊN",
+      "names": ["Hỗ trợ tạo sinh bằng công cụ AI (AI-Assisted Assets & Audio)"]
+    },
+    {
+      "role": "CÔNG CỤ PHÁT TRIỂN",
+      "names": ["Unity 6 Engine"]
+    },
+    {
+      "role": "GIẢNG VIÊN HƯỚNG DẪN",
+      "names": ["Nguyễn Trường An"]
+    },
+    {
+      "role": "CẢM ƠN ĐẶC BIỆT",
+      "names": [
+        "Những người bạn đã thử nghiệm bản Beta",
+        "Và cảm ơn bạn đã đi đến cuối giấc mộng."
+      ]
+    }
+  ],
+  "badEndingMessage": "Mọi chuyện dường như chưa thực sự khép lại...\nVẫn còn một sự thật khác đang bị che giấu trong bóng tối.\nHãy quay lại điểm rẽ nhánh để tìm ra Kết Thúc Thật Sự (True Ending).",
+  "trueEndingMessage": "Giấc mộng đã tàn, nhưng cơn ác mộng thực sự chỉ mới bắt đầu...\n\nHẸN GẶP LẠI Ở PHẦN TIẾP THEO:\nCHAPTER 2 — CÁI ÁC CỦA SỰ ĐỐ KỴ"
+}

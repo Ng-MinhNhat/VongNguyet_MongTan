@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using VongNguyet.VN;
@@ -24,6 +25,8 @@ public class DialogueManager : MonoBehaviour
 
     [Header("Giao diện hội thoại (UI)")]
     [SerializeField] private TMP_Text nameText;
+    [Tooltip("Khung nền bảng tên người nói (tự động ẩn khi câu dẫn chuyện không có tên nhân vật).")]
+    [SerializeField] private GameObject speakerNamePlate;
     [SerializeField] private TMP_Text dialogueText;
     [SerializeField] private Image portraitImage;
     [SerializeField] private GameObject choicesPanel;
@@ -44,8 +47,28 @@ public class DialogueManager : MonoBehaviour
     [Header("Lựa chọn (Choices)")]
     [SerializeField] private Button choiceButtonPrefab;
 
-    [Header("Hiệu ứng gõ chữ (Typewriter)")]
-    [SerializeField] private float typeSpeed = 0.03f;
+    [Header("Hiệu ứng gõ chữ (Typewriter kiểu Detention, 0-GC)")]
+    [Tooltip("Bật (true) để chạy chữ từng ký tự bằng TMP_Text.maxVisibleCharacters; tắt (false) để hiện trọn câu ngay lập tức.")]
+    [SerializeField] private bool enableTypewriter = true;
+
+    [Tooltip("Tốc độ chạy chữ (số ký tự hiển thị mỗi giây, dùng Time.deltaTime nên tự đứng yên khi mở PauseCanvas).")]
+    [Min(1f)]
+    [SerializeField] private float charactersPerSecond = 42f;
+
+    [Tooltip("Phát 1 tiếng gõ thoại SFX_DialogueBlip sau mỗi N ký tự hiển thị (bỏ qua khoảng trắng và xuống dòng).")]
+    [Min(1)]
+    [SerializeField] private int blipEveryNCharacters = 3;
+
+    [Tooltip("Hệ số âm lượng tiếng gõ thoại (0..1) nhân cùng thanh trượt SFX trong AudioManager.")]
+    [Range(0f, 1f)]
+    [SerializeField] private float blipVolumeScale = 0.35f;
+
+    [Header("Chỉ dẫn phím tiếp tục (0-GC)")]
+    [Tooltip("Chữ chỉ dẫn ở góc dưới-phải khung thoại (PC: Space ▸ / Space ▼, Mobile: Chạm ▸ / Chạm ▼).")]
+    [SerializeField] private TMP_Text continueHintText;
+
+    [Tooltip("CanvasGroup tùy chọn trên ContinueHintText để nhấp nháy alpha mượt không tạo rác GC.")]
+    [SerializeField] private CanvasGroup continueHintCanvasGroup;
 
     [Header("Bố cục Chân dung & Hiệu ứng Nói/Nghe")]
     [Tooltip("Nếu bật (true): khi đoạn thoại chỉ có 1 nhân vật đứng trên sân khấu sẽ căn vào vị trí singlePortraitOffsetX (mặc định 0 = giữa màn hình).")]
@@ -67,6 +90,12 @@ public class DialogueManager : MonoBehaviour
     [SerializeField] private float inactiveSpeakerScale = 0.95f;
 
     private const string DialoguesResourceFolder = "Dialogues/";
+    private const string PcHintTyping = "Space >>";
+    private const string PcHintReady = "Space ▼";
+    private const float ContinueHintTypingAlpha = 0.55f;
+    private const float ContinueHintPulseMinAlpha = 0.45f;
+    private const float ContinueHintPulseMaxAlpha = 1.0f;
+    private const float ContinueHintPulseSpeed = 2.6f;
 
     // Cấu trúc 1 slot nút lựa chọn tái sử dụng (Object Pooling) để tránh Instantiate/Destroy sinh rác GC
     private sealed class PooledChoiceSlot
@@ -95,6 +124,11 @@ public class DialogueManager : MonoBehaviour
     private bool isTyping;
     private string fullLineText;
     private int dialogueStartedFrame = -1;
+    private int lastAdvanceFrame = -1; // Chống kích hoạt đúp tiến thoại trong cùng 1 frame
+    private string _cachedHintTyping = PcHintTyping;
+    private string _cachedHintReady = PcHintReady;
+    private bool _hasSetHintState;
+    private bool _lastHintWasReady;
 
     public bool IsDialogueActive { get; private set; }
 
@@ -108,6 +142,10 @@ public class DialogueManager : MonoBehaviour
 
         Instance = this;
 
+        // Luồng PC thuần: dùng trực tiếp chỉ dẫn phím Space (0-GC trong Update)
+        _cachedHintTyping = PcHintTyping;
+        _cachedHintReady = PcHintReady;
+
         // Cache sẵn RectTransform 1 lần ở Awake — không gọi GetComponent() trong Update() hay khi chuyển dòng thoại
         if (choicesPanel != null) _choicesPanelRect = choicesPanel.GetComponent<RectTransform>();
         if (leftCharacterDisplay != null) _leftPortraitRect = leftCharacterDisplay.GetComponent<RectTransform>();
@@ -118,6 +156,19 @@ public class DialogueManager : MonoBehaviour
         {
             choiceButtonPrefab.gameObject.SetActive(false);
         }
+    }
+
+    private void OnDisable()
+    {
+        // Dọn dẹp sạch coroutine chạy chữ khi đối tượng bị tắt để tránh rò rỉ trạng thái
+        if (typingCoroutine != null)
+        {
+            StopCoroutine(typingCoroutine);
+            typingCoroutine = null;
+        }
+
+        isTyping = false;
+        HideContinueHintImmediate();
     }
 
     private void OnDestroy()
@@ -142,20 +193,31 @@ public class DialogueManager : MonoBehaviour
     {
         if (dialoguePanel != null) dialoguePanel.SetActive(false);
         if (stageRoot != null) stageRoot.SetActive(false);
+        HideContinueHintImmediate();
         HideAllStageCharactersImmediate();
     }
 
     private void Update()
     {
-#if ENABLE_LEGACY_INPUT_MANAGER
         if (!IsDialogueActive) return;
 
+        // Nhấp nháy nhẹ chỉ dẫn tiếp tục khi chữ đã chạy xong và không có nút lựa chọn (dừng khi PauseCanvas mở)
+        UpdateContinueHintPulse();
+
+#if ENABLE_LEGACY_INPUT_MANAGER
         // Tránh lỡ skip dòng đầu tiên ở đúng frame vừa bấm mở hội thoại
         if (Time.frameCount == dialogueStartedFrame) return;
 
-        if (Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return))
+        if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return))
         {
-            AdvanceDialogue();
+            HandleAdvanceInput();
+            return;
+        }
+
+        // Chỉ xử lý click chuột ngoài vùng UI (nếu bấm trực tiếp lên nút của DialoguePanel thì để Button.onClick gọi 1 lần duy nhất, chống double-trigger MouseDown + MouseUp)
+        if (Input.GetMouseButtonDown(0) && !IsPointerOverUI())
+        {
+            HandleAdvanceInput();
         }
 #endif
     }
@@ -315,11 +377,15 @@ public class DialogueManager : MonoBehaviour
 
     private void ShowLine(DialogueLine line)
     {
-        if (nameText != null) nameText.text = ReplacePlayerName(line.speaker);
+        string resolvedSpeaker = ReplacePlayerName(line.speaker);
+        if (nameText != null) nameText.text = resolvedSpeaker;
+        // Ẩn khung tên khi lời dẫn chuyện không có tên người nói để tránh hiện khung trống trên hộp thoại
+        if (speakerNamePlate != null) speakerNamePlate.SetActive(!string.IsNullOrWhiteSpace(resolvedSpeaker));
 
         SetPortrait(line.portrait);
         UpdateVisualNovelStage(line);
         TryExecuteLinePuzzleState(line);
+        TryExecuteLineAudioCues(line);
 
         fullLineText = ReplacePlayerName(line.text);
 
@@ -340,6 +406,29 @@ public class DialogueManager : MonoBehaviour
                 line.setPuzzleState.puzzleId,
                 line.setPuzzleState.state
             );
+        }
+    }
+
+    // Thực thi lệnh âm thanh theo từng dòng thoại (cắt BGM / phát SFX đúng 1 lần, ăn đúng thanh trượt SFX & Mute)
+    private static void TryExecuteLineAudioCues(DialogueLine line)
+    {
+        if (line == null || AudioManager.Instance == null)
+        {
+            return;
+        }
+
+        if (line.stopBgm)
+        {
+            // Giảm nhanh nhạc nền và âm thanh môi trường trong 0.1s để tạo khoảng lặng tuyệt đối (VD: Bad Ending)
+            AudioManager.Instance.StopBGM(0.1f);
+            AudioManager.Instance.StopAmbient(0.1f);
+            AudioManager.Instance.StopAmbience(0.1f);
+        }
+
+        if (!string.IsNullOrEmpty(line.playSfx))
+        {
+            // Giữ nguyên cao độ gốc (pitchJitter = 0f) cho SFX kịch tính theo mạch thoại
+            AudioManager.Instance.PlaySFX(line.playSfx, pitchJitter: 0f);
         }
     }
 
@@ -515,21 +604,80 @@ public class DialogueManager : MonoBehaviour
             yield break;
         }
 
-        isTyping = true;
         dialogueText.text = text;
-        dialogueText.maxVisibleCharacters = 0;
-
         dialogueText.ForceMeshUpdate();
-        int total = dialogueText.textInfo.characterCount;
-        // Khởi tạo 1 lần trước vòng lặp for trong hàm TypeText để tái sử dụng, tránh sinh rác GC
-        WaitForSeconds charDelay = new WaitForSeconds(typeSpeed);
+        int totalVisible = dialogueText.textInfo.characterCount;
 
-        for (int i = 0; i <= total; i++)
+        if (!enableTypewriter || charactersPerSecond <= 0f || totalVisible <= 0)
         {
-            dialogueText.maxVisibleCharacters = i;
-            yield return charDelay; // Dùng lại biến đã cache thay vì gọi "new" liên tục
+            dialogueText.maxVisibleCharacters = int.MaxValue;
+            FinishTyping();
+            yield break;
         }
+
+        isTyping = true;
+        dialogueText.maxVisibleCharacters = 0;
+        RefreshContinueHintState();
+
+        TMP_CharacterInfo[] charInfo = dialogueText.textInfo.characterInfo;
+        int blipInterval = Mathf.Max(1, blipEveryNCharacters);
+        int nonWhitespaceCount = 0;
+        int revealed = 0;
+        float elapsedChars = 0f;
+
+        try
+        {
+            while (revealed < totalVisible)
+            {
+                // Dùng Time.deltaTime (0-GC) để hiệu ứng gõ chữ tự động đứng yên khi PauseCanvas đặt Time.timeScale == 0
+                elapsedChars += Time.deltaTime * charactersPerSecond;
+                int targetRevealed = Mathf.Min(totalVisible, Mathf.FloorToInt(elapsedChars));
+
+                if (targetRevealed > revealed)
+                {
+                    bool shouldPlayBlip = false;
+                    for (int c = revealed; c < targetRevealed; c++)
+                    {
+                        char ch = (charInfo != null && c < charInfo.Length) ? charInfo[c].character : 'a';
+                        if (ch != ' ' && ch != '\n' && ch != '\r' && ch != '\t')
+                        {
+                            nonWhitespaceCount++;
+                            if (nonWhitespaceCount % blipInterval == 0)
+                            {
+                                shouldPlayBlip = true;
+                            }
+                        }
+                    }
+
+                    revealed = targetRevealed;
+                    dialogueText.maxVisibleCharacters = revealed;
+
+                    if (shouldPlayBlip)
+                    {
+                        PlayDialogueBlipSfx();
+                    }
+                }
+
+                yield return null;
+            }
+        }
+        finally
+        {
+            typingCoroutine = null;
+        }
+
         FinishTyping();
+    }
+
+    private void PlayDialogueBlipSfx()
+    {
+        if (blipVolumeScale <= 0f || AudioManager.Instance == null)
+        {
+            return;
+        }
+
+        // Biến thiên pitch nhẹ 0.94..1.06 (jitter 0.06) và ăn đúng thanh âm lượng SFX + cờ Mute
+        AudioManager.Instance.PlaySFX(AudioKeys.SFX_DialogueBlip, pitchJitter: 0.06f, volumeScale: blipVolumeScale);
     }
 
     private void FinishTyping()
@@ -537,16 +685,34 @@ public class DialogueManager : MonoBehaviour
         isTyping = false;
         typingCoroutine = null;
         if (dialogueText != null) dialogueText.maxVisibleCharacters = int.MaxValue;
+        RefreshContinueHintState();
     }
 
+    /// <summary>Cổng tương thích cho Button.onClick trên DialoguePanel — chuyển tiếp vào HandleAdvanceInput().</summary>
     public void AdvanceDialogue()
     {
+        HandleAdvanceInput();
+    }
+
+    /// <summary>
+    /// Cổng duy nhất (DRY &amp; SRP) xử lý mọi thao tác tiến thoại (Space, Enter, Click ngoài khung, Button.onClick trên khung thoại).
+    /// Chống kích hoạt đúp trong cùng 1 frame qua lastAdvanceFrame.
+    /// </summary>
+    public void HandleAdvanceInput()
+    {
         if (!IsDialogueActive || currentSequence == null) return;
+        if (PauseMenuController.Instance != null && PauseMenuController.Instance.IsPaused) return;
         if (choicesPanel != null && choicesPanel.activeSelf) return;
+
+        // Chống kích hoạt đúp trong cùng 1 frame (VD: bấm Space + Click hoặc hai sự kiện UI trùng frame)
+        if (lastAdvanceFrame == Time.frameCount) return;
+        lastAdvanceFrame = Time.frameCount;
 
         if (isTyping)
         {
+            // Bấm lần 1 khi chữ đang chạy -> dừng coroutine ngay & hiện đủ 100% câu, KHÔNG chuyển sang câu kế
             if (typingCoroutine != null) StopCoroutine(typingCoroutine);
+            typingCoroutine = null;
             if (dialogueText != null) dialogueText.text = fullLineText;
             FinishTyping();
             return;
@@ -560,6 +726,77 @@ public class DialogueManager : MonoBehaviour
         else
         {
             ShowChoicesOrEnd();
+        }
+    }
+
+    private static bool IsPointerOverUI()
+    {
+        return EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
+    }
+
+    // ---------------- Chỉ dẫn phím tiếp tục góc dưới-phải (0-GC) ----------------
+
+    private void RefreshContinueHintState()
+    {
+        if (continueHintText == null) return;
+
+        bool choicesOpen = choicesPanel != null && choicesPanel.activeSelf;
+        if (!IsDialogueActive || choicesOpen)
+        {
+            HideContinueHintImmediate();
+            return;
+        }
+
+        if (!continueHintText.gameObject.activeSelf)
+        {
+            continueHintText.gameObject.SetActive(true);
+        }
+
+        bool isReady = !isTyping;
+        if (!_hasSetHintState || _lastHintWasReady != isReady)
+        {
+            _hasSetHintState = true;
+            _lastHintWasReady = isReady;
+            continueHintText.text = isReady ? _cachedHintReady : _cachedHintTyping;
+        }
+
+        if (!isReady)
+        {
+            SetContinueHintAlpha(ContinueHintTypingAlpha);
+        }
+    }
+
+    private void UpdateContinueHintPulse()
+    {
+        if (continueHintText == null || isTyping) return;
+        if (choicesPanel != null && choicesPanel.activeSelf) return;
+        if (PauseMenuController.Instance != null && PauseMenuController.Instance.IsPaused) return;
+
+        // Dao động alpha mượt 0.45..1.0 theo Time.unscaledTime (không sinh rác GC)
+        float t = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * ContinueHintPulseSpeed);
+        SetContinueHintAlpha(Mathf.Lerp(ContinueHintPulseMinAlpha, ContinueHintPulseMaxAlpha, t));
+    }
+
+    private void HideContinueHintImmediate()
+    {
+        _hasSetHintState = false;
+        if (continueHintText != null && continueHintText.gameObject.activeSelf)
+        {
+            continueHintText.gameObject.SetActive(false);
+        }
+
+        SetContinueHintAlpha(0f);
+    }
+
+    private void SetContinueHintAlpha(float alpha)
+    {
+        if (continueHintCanvasGroup != null)
+        {
+            continueHintCanvasGroup.alpha = alpha;
+        }
+        else if (continueHintText != null)
+        {
+            continueHintText.alpha = alpha;
         }
     }
 
@@ -601,7 +838,7 @@ public class DialogueManager : MonoBehaviour
             slot.boundChoice = choice;
             if (slot.label != null)
             {
-                slot.label.text = ReplacePlayerName(choice.choiceText);
+                slot.label.text = FormatChoiceDisplayText(ReplacePlayerName(choice.choiceText));
             }
 
             slot.button.gameObject.SetActive(true);
@@ -615,6 +852,8 @@ public class DialogueManager : MonoBehaviour
         }
 
         choicesPanel.SetActive(true);
+        // Ẩn hoàn toàn chỉ dẫn Space khi các nút lựa chọn đang mở
+        HideContinueHintImmediate();
 
         // Ép tính toán lại bố cục đúng 1 lần lúc mở để các nút có ContentSizeFitter giãn chiều cao ngay trong frame đầu
         for (int i = 0; i < shown; i++)
@@ -739,8 +978,10 @@ public class DialogueManager : MonoBehaviour
         currentSequence = null;
 
         HideChoicesPanel();
+        HideContinueHintImmediate();
         if (dialogueText != null) dialogueText.text = string.Empty;
         if (nameText != null) nameText.text = string.Empty;
+        if (speakerNamePlate != null) speakerNamePlate.SetActive(false);
         if (portraitImage != null) portraitImage.gameObject.SetActive(false);
         HideAllStageCharactersImmediate();
         if (stageRoot != null) stageRoot.SetActive(false);
@@ -767,6 +1008,25 @@ public class DialogueManager : MonoBehaviour
     {
         // Dùng PlayerProfile cache trên RAM (tránh cấp phát chuỗi rác khi không có "{playerName}")
         return PlayerProfile.ReplacePlayerNameToken(input);
+    }
+
+    /// <summary>
+    /// Chuẩn hóa nội dung nút lựa chọn (bỏ cặp ngoặc vuông '[' ']' bọc ngoài nếu có và Trim khoảng trắng thừa).
+    /// </summary>
+    private static string FormatChoiceDisplayText(string rawText)
+    {
+        if (string.IsNullOrEmpty(rawText))
+        {
+            return string.Empty;
+        }
+
+        string trimmed = rawText.Trim();
+        if (trimmed.Length >= 2 && trimmed[0] == '[' && trimmed[trimmed.Length - 1] == ']')
+        {
+            return trimmed.Substring(1, trimmed.Length - 2).Trim();
+        }
+
+        return trimmed;
     }
 
     private static string NormalizeDialogueResourceName(string rawName)

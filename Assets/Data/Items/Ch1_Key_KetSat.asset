@@ -14,7 +14,10 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::ItemData
   itemId: ch1_key_ketsat
   displayName: "Ch\xECa kh\xF3a K\xE9t S\u1EAFt"
-  icon: {fileID: 0}
+  icon: {fileID: 21300000, guid: 44e5969e203f27a4c8b5b8cc3a82faea, type: 3}
   description: 
   category: 0
   isStackable: 0
+  isInspectable: 0
+  inspectSprite: {fileID: 0}
+  inspectDescription: 

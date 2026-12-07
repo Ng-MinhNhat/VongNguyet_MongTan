@@ -31,3 +31,6 @@ Thumbs.db
 .gemini/
 # Bỏ qua thư mục công cụ tạo âm thanh tạm
 Tools/
+
+# Unity Build outputs
+Builds/

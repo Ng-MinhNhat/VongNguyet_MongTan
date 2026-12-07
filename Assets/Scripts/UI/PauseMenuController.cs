@@ -110,17 +110,36 @@ public class PauseMenuController : MonoBehaviour
             return;
         }
 
-        // BẮT BUỘC ưu tiên Settings trước: nếu Settings đang mở hoặc vừa đóng ở đúng frame hiện tại -> giữ nguyên Pause Menu
-        if (SettingsUIController.Instance != null
-            && (SettingsUIController.Instance.IsOpen || SettingsUIController.Instance.LastClosedFrame == Time.frameCount))
+        // BẮT BUỘC ưu tiên bảng CÀI ĐẶT ÂM THANH trước: nếu đang mở thì chỉ đóng bảng Cài đặt quay về TẠM DỪNG (không đóng thẳng PauseCanvas)
+        if (SettingsUIController.Instance != null)
         {
-            return;
+            if (SettingsUIController.Instance.IsOpen)
+            {
+                SettingsUIController.Instance.Close();
+                return;
+            }
+
+            if (SettingsUIController.Instance.LastClosedFrame == Time.frameCount)
+            {
+                return;
+            }
         }
 
         // Nếu đang Pause -> bấm Escape lần nữa để tiếp tục chơi
         if (IsPaused)
         {
             Resume();
+            return;
+        }
+
+        // Ưu tiên đóng InventoryCanvas trước khi nhấn ESC (bất kể thứ tự Execution Order), tuyệt đối không mở đè PauseCanvas
+        if (InventoryUIController.Instance != null && InventoryUIController.Instance.IsPopupOpen)
+        {
+            bool inspectOpen = ItemInspectUIController.Instance != null && ItemInspectUIController.Instance.IsOpen;
+            if (!inspectOpen && !InventoryUIController.Instance.IsInCombineMode)
+            {
+                InventoryUIController.Instance.ClosePopup();
+            }
             return;
         }
 
@@ -162,15 +181,42 @@ public class PauseMenuController : MonoBehaviour
             SettingsUIController.Instance.Close();
         }
 
+        // Lưu cấu hình âm lượng nếu người chơi vừa chỉnh trực tiếp Slider ngay trong bảng Pause
+        AudioManager.Instance?.SaveSettings();
+
         StopFeedbackCoroutine();
         HideFeedbackText();
 
-        // Luôn khôi phục Time.timeScale trước khi tắt Panel để chống kẹt đóng băng
+        // Luôn khôi phục Time.timeScale trước khi tắt Panel; không tự ý mở khóa di chuyển nhân vật
+        // vì PlayerController / GameStateManager vẫn giữ khóa nếu DialogueCanvas hoặc Mini-game đang mở bên dưới
         Time.timeScale = 1f;
         SetGameObjectActiveSafe(pausePanelRoot, false);
         IsPaused = false;
 
+        if (IsAnyGameplayOverlayStillActive()
+            && GameStateManager.Instance != null
+            && GameStateManager.Instance.CurrentState == GameState.FreeRoam)
+        {
+            // Chống Softlock ngược: giữ nguyên trạng thái Cutscene nếu hội thoại đang còn mở bên dưới
+            if (DialogueManager.Instance != null && DialogueManager.Instance.IsDialogueActive)
+            {
+                GameStateManager.Instance.ChangeState(GameState.Cutscene);
+            }
+        }
+
         UpdateHudPauseButtonVisibility();
+    }
+
+    private static bool IsAnyGameplayOverlayStillActive()
+    {
+        if (DialogueManager.Instance != null && DialogueManager.Instance.IsDialogueActive) return true;
+        if (FuseBoxUIController.Instance != null && FuseBoxUIController.Instance.IsOpen) return true;
+        if (KeypadUIController.Instance != null && KeypadUIController.Instance.IsOpen) return true;
+        if (MedicineCabinetUIController.Instance != null && MedicineCabinetUIController.Instance.IsOpen) return true;
+        if (LightboxClueUIController.Instance != null && LightboxClueUIController.Instance.IsOpen) return true;
+        if (RadioTunerUIController.Instance != null && RadioTunerUIController.Instance.IsOpen) return true;
+        if (InventoryUIController.Instance != null && InventoryUIController.Instance.IsPopupOpen) return true;
+        return false;
     }
 
     /// <summary>Mở bảng Cài đặt âm thanh từ Pause Menu.</summary>
@@ -233,6 +279,24 @@ public class PauseMenuController : MonoBehaviour
 
     private bool IsBlockedFromOpeningPause()
     {
+        // Chặn mở Pause khi đang ở MainMenu hoặc đang vào đoạn kết Bad Ending / Epilogue
+        if (string.Equals(SceneManager.GetActiveScene().name, mainMenuSceneName, System.StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        // Chỉ chặn mở Pause trong chuỗi Ending khi hội thoại / cắt cảnh Ending THỰC SỰ đang chạy;
+        // không bao giờ để cờ Ending cũ tồn đọng khóa chết phím ESC ở chế độ chơi thường
+        bool isDialogueCurrentlyActive = DialogueManager.Instance != null && DialogueManager.Instance.IsDialogueActive;
+        if (isDialogueCurrentlyActive
+            && GameStateManager.Instance != null
+            && (GameStateManager.Instance.GetPuzzleState(Chapter1Director.FlagBranchReality)
+                || GameStateManager.Instance.GetPuzzleState(Chapter1ObjectiveResolver.FlagHoanThanhGame)
+                || GameStateManager.Instance.GetPuzzleState(Chapter1ObjectiveResolver.FlagKichHoatCredit)))
+        {
+            return true;
+        }
+
         // Chặn mở Pause khi đang Fade chuyển phòng hoặc đang chiếu bảng Title Card chuyển mốc thời gian
         if (RoomTransitionManager.Instance != null && RoomTransitionManager.Instance.IsTransitioning)
         {
@@ -247,6 +311,12 @@ public class PauseMenuController : MonoBehaviour
         // Chống xung đột Escape cùng frame: nếu Video Cutscene đang phát HOẶC vừa bấm Esc bỏ qua ở đúng frame hiện tại -> không mở nhầm Pause Menu
         if (VideoCutsceneController.Instance != null
             && (VideoCutsceneController.Instance.IsPlaying || VideoCutsceneController.Instance.LastClosedFrame == Time.frameCount))
+        {
+            return true;
+        }
+
+        if (CutsceneVideoManager.Instance != null
+            && (CutsceneVideoManager.Instance.IsPlaying || CutsceneVideoManager.Instance.LastClosedFrame == Time.frameCount))
         {
             return true;
         }
@@ -267,6 +337,18 @@ public class PauseMenuController : MonoBehaviour
 
         if (MedicineCabinetUIController.Instance != null
             && (MedicineCabinetUIController.Instance.IsOpen || MedicineCabinetUIController.Instance.LastClosedFrame == Time.frameCount))
+        {
+            return true;
+        }
+
+        if (LightboxClueUIController.Instance != null
+            && (LightboxClueUIController.Instance.IsOpen || LightboxClueUIController.Instance.LastClosedFrame == Time.frameCount))
+        {
+            return true;
+        }
+
+        if (RadioTunerUIController.Instance != null
+            && (RadioTunerUIController.Instance.IsOpen || RadioTunerUIController.Instance.LastClosedFrame == Time.frameCount))
         {
             return true;
         }
@@ -326,7 +408,8 @@ public class PauseMenuController : MonoBehaviour
 
         bool isTransitioning = RoomTransitionManager.Instance != null && RoomTransitionManager.Instance.IsTransitioning;
         bool isStoryCardShowing = StoryCardUIController.Instance != null && StoryCardUIController.Instance.IsShowing;
-        bool shouldShow = !IsPaused && !isTransitioning && !isStoryCardShowing;
+        bool isVideoPlaying = CutsceneVideoManager.Instance != null && CutsceneVideoManager.Instance.IsPlaying;
+        bool shouldShow = !IsPaused && !isTransitioning && !isStoryCardShowing && !isVideoPlaying;
         SetGameObjectActiveSafe(hudPauseButton.gameObject, shouldShow);
     }
 
@@ -392,6 +475,8 @@ public class PauseMenuController : MonoBehaviour
 
     private void ResetInitialState()
     {
+        // Chốt bảo hiểm khi khởi tạo SampleScene: luôn mở khóa Time.timeScale = 1f và đưa Pause về trạng thái sẵn sàng
+        Time.timeScale = 1f;
         IsPaused = false;
         SetGameObjectActiveSafe(pausePanelRoot, false);
         HideFeedbackText();
@@ -420,14 +505,7 @@ public class PauseMenuController : MonoBehaviour
 
     private static bool WasEscapeKeyPressed()
     {
-#if ENABLE_INPUT_SYSTEM
-        Keyboard keyboard = Keyboard.current;
-        return keyboard != null && keyboard.escapeKey.wasPressedThisFrame;
-#elif ENABLE_LEGACY_INPUT_MANAGER
-        return Input.GetKeyDown(KeyCode.Escape);
-#else
-        return false;
-#endif
+        return PCInputBindings.WasCancelPauseKeyPressed();
     }
 
     private static void SetGameObjectActiveSafe(GameObject target, bool active)

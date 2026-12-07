@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::ItemData
   itemId: Ch1_AnhBeGai
   displayName: "\u1EA2nh b\xE9 g\xE1i k\u1EB9p t\xF3c \u0111\u1ECF"
-  icon: {fileID: 7482667652216324306, guid: 311925a002f4447b3a28927169b83ea6, type: 3}
+  icon: {fileID: 21300000, guid: 80be32287401a784f813228efc616623, type: 3}
   description: "B\u1EE9c \u1EA3nh c\u0169 c\u1EA5t k\u1EF9 b\xEAn trong k\xE9t s\u1EAFt
     Ph\xF2ng C\xF4 Ch\u1EE7."
   category: 0

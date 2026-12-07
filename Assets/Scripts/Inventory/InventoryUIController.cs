@@ -23,6 +23,9 @@ public class InventoryUIController : MonoBehaviour
     /// <summary>Trạng thái Popup kho đồ hiện đang mở hay đóng.</summary>
     public bool IsPopupOpen { get; private set; }
 
+    /// <summary>Trạng thái đang ở chế độ chờ chọn vật phẩm thứ 2 để ghép đồ.</summary>
+    public bool IsInCombineMode => _isCombineMode;
+
     /// <summary>Frame gần nhất Popup Kho đồ vừa đóng (dùng để PauseMenuController chống xung đột phím Escape cùng frame).</summary>
     public int LastClosedFrame { get; private set; } = -1;
 
@@ -195,8 +198,23 @@ public class InventoryUIController : MonoBehaviour
 
     private void Update()
     {
-        // Khóa toàn bộ phím tắt Kho đồ (I / Escape) khi game đang mở Pause Menu hoặc đang chiếu StoryCard
+        // Chặn phím tắt Kho đồ (B) khi đang ở MainMenu, Pause, Hội thoại, Cutscene hoặc bất kỳ Mini-game nào đang mở
+        if (string.Equals(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name, "MainMenu", System.StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
         if (PauseMenuController.Instance != null && PauseMenuController.Instance.IsPaused)
+        {
+            return;
+        }
+
+        if (DialogueManager.Instance != null && DialogueManager.Instance.IsDialogueActive)
+        {
+            return;
+        }
+
+        if (GameStateManager.Instance != null && GameStateManager.Instance.CurrentState != GameState.FreeRoam)
         {
             return;
         }
@@ -211,13 +229,18 @@ public class InventoryUIController : MonoBehaviour
             return;
         }
 
-        // Chặn phím tắt Kho đồ khi đang mở mini-game Hộp cầu chì hoặc Tủ thuốc
+        // Chặn phím tắt Kho đồ khi đang mở mini-game Hộp cầu chì, Tủ thuốc hoặc Hộp đèn soi phim
         if (FuseBoxUIController.Instance != null && FuseBoxUIController.Instance.IsOpen)
         {
             return;
         }
 
         if (MedicineCabinetUIController.Instance != null && MedicineCabinetUIController.Instance.IsOpen)
+        {
+            return;
+        }
+
+        if (LightboxClueUIController.Instance != null && LightboxClueUIController.Instance.IsOpen)
         {
             return;
         }
@@ -709,6 +732,7 @@ public class InventoryUIController : MonoBehaviour
         {
             bool hasIcon = itemData.icon != null;
             detailIconImage.sprite = itemData.icon;
+            detailIconImage.preserveAspect = true;
             if (hasIcon && !detailIconImage.gameObject.activeSelf)
             {
                 detailIconImage.gameObject.SetActive(true);
@@ -1048,6 +1072,7 @@ public class InventoryUIController : MonoBehaviour
         {
             bool hasIcon = itemData.icon != null;
             equippedHudIcon.sprite = itemData.icon;
+            equippedHudIcon.preserveAspect = true;
             if (hasIcon && !equippedHudIcon.gameObject.activeSelf)
             {
                 equippedHudIcon.gameObject.SetActive(true);
@@ -1085,26 +1110,12 @@ public class InventoryUIController : MonoBehaviour
 
     private static bool WasToggleBagKeyPressed()
     {
-#if ENABLE_INPUT_SYSTEM
-        Keyboard keyboard = Keyboard.current;
-        return keyboard != null && keyboard.iKey.wasPressedThisFrame;
-#elif ENABLE_LEGACY_INPUT_MANAGER
-        return Input.GetKeyDown(KeyCode.I);
-#else
-        return false;
-#endif
+        return PCInputBindings.WasInventoryKeyPressed();
     }
 
     private static bool WasCloseBagKeyPressed()
     {
-#if ENABLE_INPUT_SYSTEM
-        Keyboard keyboard = Keyboard.current;
-        return keyboard != null && keyboard.escapeKey.wasPressedThisFrame;
-#elif ENABLE_LEGACY_INPUT_MANAGER
-        return Input.GetKeyDown(KeyCode.Escape);
-#else
-        return false;
-#endif
+        return PCInputBindings.WasCancelPauseKeyPressed();
     }
 
     private static void SetGameObjectActiveSafe(GameObject target, bool active)

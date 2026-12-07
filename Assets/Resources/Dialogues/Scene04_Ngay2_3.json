@@ -143,6 +143,55 @@
         }
       ],
       "choices": []
+    },
+    {
+      "dialogueID": "ngay_3_bat_dau",
+      "lines": [
+        {
+          "speaker": "",
+          "text": "[Mưa kéo dài sang ngày thứ ba, lương thực trong biệt thự gần như đã cạn.]",
+          "portrait": ""
+        },
+        {
+          "speaker": "Vân Nguyệt",
+          "text": "(Ho nhẹ, giọng yếu) Anh ơi... trong phòng lạnh quá, người em cứ gai gai sốt...",
+          "portrait": "VanNguyet_LoLang"
+        },
+        {
+          "speaker": "{playerName}",
+          "text": "Ráng chịu một chút em nhé, anh đắp thêm chăn cho em. Hôm nay trời có vẻ ngớt mưa hơn rồi...",
+          "portrait": "Main_LoLang"
+        },
+        {
+          "speaker": "",
+          "text": "[Cộp... cộp... Giữa tiếng mưa, một âm thanh như tiếng bước chân nhỏ và tiếng gọi khe khẽ vang lên từ phía Sảnh chính.]",
+          "portrait": ""
+        },
+        {
+          "speaker": "{playerName}",
+          "text": "Em nằm yên đây nhé, hình như ngoài sảnh có tiếng gì đó... để anh ra xem.",
+          "portrait": "Main_ThacMac"
+        }
+      ],
+      "choices": [],
+      "setPuzzleStateOnEnd": "Bat_Dau_Ngay_3"
+    },
+    {
+      "dialogueID": "ngay_3_kiem_tra_sanh",
+      "lines": [
+        {
+          "speaker": "",
+          "text": "[Sảnh chính tối om và lạnh lẽo. Không một bóng người. Chỉ có tiếng gió rít qua khe cửa sổ bị đất đá chặn kín.]",
+          "portrait": ""
+        },
+        {
+          "speaker": "{playerName}",
+          "text": "Không có ai cả... Có lẽ do mấy ngày nay mất ngủ nên mình nghe nhầm rồi. Phải quay lại với Nguyệt thôi.",
+          "portrait": "Main_HoangMang"
+        }
+      ],
+      "choices": [],
+      "setPuzzleStateOnEnd": "Da_Kiem_Tra_Tieng_Dong_Ngay_3"
     }
   ]
 }

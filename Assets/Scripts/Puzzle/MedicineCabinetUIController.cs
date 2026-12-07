@@ -17,8 +17,18 @@ public class MedicineCabinetUIController : MonoBehaviour
 {
     public const string CollectedFlagId = "Da_Lay_Thuoc_Ha_Sot";
 
+    /// <summary>Nhãn rút gọn chuẩn (Tên thuốc + Hàm lượng) cho 4 lọ thuốc (dùng chung cho Runtime &amp; Editor Utility).</summary>
+    public static readonly string[] DefaultBottleLabels =
+    {
+        "Codein\n500mg",       // 0: Bottle_0 (lọ thủy tinh hổ phách)
+        "Seduxen\n250mg",      // 1: Bottle_1 (lọ thủy tinh xanh rêu)
+        "Paracetamol\n500mg",  // 2: Bottle_2 (lọ thủy tinh xanh dương — đáp án hạ sốt)
+        "Penicillin\n1000mg"   // 3: Bottle_3 (hũ sứ trắng)
+    };
+
     private const string DefaultClueMessage = "Hạ sốt khẩn cấp: Nhãn XANH DƯƠNG, hàm lượng 500mg (Tránh lọ nhãn Đỏ gây kích ứng)";
-    private const string PromptStatusMessage = "Chọn đúng lọ thuốc hạ sốt theo hướng dẫn.";
+    private const string PromptStatusMessage = "Chọn lọ thuốc cần lấy.";
+    private const string NeedClueWarningMessage = "Mình không chắc lọ nào hạ sốt, uống nhầm sẽ rất nguy hiểm. Phải tìm manh mối quanh Phòng Y Tế trước đã.";
     private const string WrongBottleMessage = "Không phải loại thuốc hạ sốt cần tìm!";
     private const string CollectedSuccessMessage = "Đã lấy Thuốc hạ sốt!";
     private const string AlreadyCollectedMessage = "Bạn đã lấy Thuốc hạ sốt từ tủ thuốc này rồi.";
@@ -42,8 +52,14 @@ public class MedicineCabinetUIController : MonoBehaviour
     [Tooltip("Tiêu đề bảng Tủ thuốc.")]
     [SerializeField] private TMP_Text titleText;
 
-    [Tooltip("Tờ nhãn hướng dẫn bị mờ một phần giúp người chơi nhận diện đúng lọ thuốc.")]
+    [Tooltip("Tờ nhãn hướng dẫn (mặc định ẩn khi showClueNote = false để không lộ đáp án trực tiếp trong tủ).")]
     [SerializeField] private TMP_Text clueNoteText;
+
+    [Tooltip("Khung giấy nền ClueNoteCard phía sau ClueNoteText (tự ẩn khi showClueNote = false).")]
+    [SerializeField] private GameObject clueNoteCard;
+
+    [Tooltip("Bật (true) để hiện khung gợi ý trong tủ thuốc; mặc định tắt (false) để không lộ đáp án trực tiếp.")]
+    [SerializeField] private bool showClueNote = false;
 
     [Tooltip("Dòng thông báo kết quả đúng/sai.")]
     [SerializeField] private TMP_Text statusText;
@@ -52,6 +68,12 @@ public class MedicineCabinetUIController : MonoBehaviour
     [Tooltip("Mảng 4 nút đại diện cho 4 lọ thuốc trong tủ.")]
     [SerializeField] private Button[] bottleButtons = new Button[4];
 
+    [Tooltip("Mảng 4 nhãn TMP_Text hiển thị Tên thuốc + Hàm lượng trên 4 lọ. Để trống sẽ tự cache 1 lần trong Awake().")]
+    [SerializeField] private TMP_Text[] bottleLabels = new TMP_Text[4];
+
+    [Tooltip("Mảng 4 ảnh viền khung sáng hổ phách (UI_MedicineSlot_Highlight) báo lọ đang chọn. Để trống sẽ tự fallback không cần viền.")]
+    [SerializeField] private Image[] bottleHighlightFrames = new Image[4];
+
     [Tooltip("Nút Đóng bảng Tủ thuốc.")]
     [SerializeField] private Button closeButton;
 
@@ -59,6 +81,9 @@ public class MedicineCabinetUIController : MonoBehaviour
     [SerializeField] private Button backdropCloseButton;
 
     [Header("Đáp án & Phần thưởng")]
+    [Tooltip("Bật (true) để yêu cầu cờ Ch1_FoundMedicineClue (đã soi Hộp đèn soi phim) trước khi cho phép lấy thuốc trong tủ.")]
+    [SerializeField] private bool requireMedicineClueFlag = true;
+
     [Tooltip("Chỉ số (0..3) của lọ thuốc hạ sốt chính xác (mặc định: 2).")]
     [SerializeField] private int correctBottleIndex = 2;
 
@@ -66,8 +91,8 @@ public class MedicineCabinetUIController : MonoBehaviour
     [SerializeField] private ItemData rewardMedicineItem;
 
     [Header("Màu phản hồi & Thời gian đóng")]
-    [Tooltip("Màu thông báo bình thường.")]
-    [SerializeField] private Color normalStatusColor = new Color(0.95f, 0.94f, 0.90f, 1f);
+    [Tooltip("Màu thông báo bình thường (tông kem giấy cũ #EDE4CE).")]
+    [SerializeField] private Color normalStatusColor = new Color(0.92941177f, 0.89411765f, 0.80784315f, 1f);
 
     [Tooltip("Màu thông báo khi bấm nhầm lọ thuốc.")]
     [SerializeField] private Color errorStatusColor = new Color(0.92f, 0.30f, 0.30f, 1f);
@@ -94,6 +119,9 @@ public class MedicineCabinetUIController : MonoBehaviour
         }
 
         Instance = this;
+        CacheBottleLabelsOnce();
+        ApplyBottleLabels();
+        SyncClueNoteVisibility();
         RegisterButtonListeners();
 
         IsOpen = false;
@@ -158,13 +186,13 @@ public class MedicineCabinetUIController : MonoBehaviour
 
         bool alreadyCollected = IsAlreadyCollected();
 
-        if (clueNoteText != null && string.IsNullOrEmpty(clueNoteText.text))
-        {
-            clueNoteText.text = DefaultClueMessage;
-        }
+        SyncClueNoteVisibility();
+        ApplyBottleLabels();
 
         // Khóa toàn bộ lọ nếu đã lấy thuốc trước đó để chống nhân bản vật phẩm Ch1_ThuocHaSot
         SetBottlesInteractable(!alreadyCollected);
+        // Nếu đã lấy thuốc thì đánh dấu nhẹ lọ đúng, ngược lại tắt toàn bộ viền highlight khi mới mở tủ
+        SetSelectedBottleHighlight(alreadyCollected ? correctBottleIndex : -1);
 
         if (statusText != null)
         {
@@ -209,6 +237,25 @@ public class MedicineCabinetUIController : MonoBehaviour
             {
                 statusText.text = AlreadyCollectedMessage;
                 statusText.color = successStatusColor;
+            }
+            return;
+        }
+
+        // Đánh dấu viền sáng hổ phách vào lọ vừa bấm (0-GC, tự bỏ qua nếu chưa gắn UI_MedicineSlot_Highlight)
+        SetSelectedBottleHighlight(bottleIndex);
+
+        // Cổng khóa nhẹ (Soft Gate): cho xem tủ nhưng chặn lấy thuốc khi chưa soi Hộp đèn tìm manh mối Ch1_FoundMedicineClue
+        if (requireMedicineClueFlag && !HasFoundMedicineClue())
+        {
+            if (AudioManager.Instance != null)
+            {
+                AudioManager.Instance.PlaySFX(AudioKeys.SFX_Keypad_Error);
+            }
+
+            if (statusText != null)
+            {
+                statusText.text = NeedClueWarningMessage;
+                statusText.color = errorStatusColor;
             }
             return;
         }
@@ -285,6 +332,17 @@ public class MedicineCabinetUIController : MonoBehaviour
         return false;
     }
 
+    private static bool HasFoundMedicineClue()
+    {
+        // Fallback an toàn nếu mở test độc lập không có GameStateManager trong Scene
+        if (GameStateManager.Instance == null)
+        {
+            return true;
+        }
+
+        return GameStateManager.Instance.GetPuzzleState(Chapter1Director.FlagFoundMedicineClue);
+    }
+
     private IEnumerator AutoCloseAfterCollectRoutine()
     {
         bool completedNormally = false;
@@ -323,6 +381,95 @@ public class MedicineCabinetUIController : MonoBehaviour
             {
                 bottleButtons[i].interactable = interactable;
             }
+        }
+    }
+
+    /// <summary>
+    /// Bật viền sáng chọn cho đúng lọ đang tương tác và tắt các viền còn lại (0-GC, fallback an toàn khi thiếu Sprite).
+    /// </summary>
+    private void SetSelectedBottleHighlight(int selectedIndex)
+    {
+        if (bottleHighlightFrames == null || bottleHighlightFrames.Length == 0)
+        {
+            return;
+        }
+
+        for (int i = 0; i < bottleHighlightFrames.Length; i++)
+        {
+            Image frame = bottleHighlightFrames[i];
+            if (frame == null)
+            {
+                continue;
+            }
+
+            // Chỉ bật khi có Sprite hợp lệ để không hiện ô vuông trắng nếu chưa gán UI_MedicineSlot_Highlight
+            bool shouldShow = i == selectedIndex && frame.sprite != null;
+            if (frame.enabled != shouldShow)
+            {
+                frame.enabled = shouldShow;
+            }
+        }
+    }
+
+    private void CacheBottleLabelsOnce()
+    {
+        if (bottleButtons == null || bottleButtons.Length == 0)
+        {
+            return;
+        }
+
+        if (bottleLabels == null || bottleLabels.Length < bottleButtons.Length)
+        {
+            TMP_Text[] resized = new TMP_Text[bottleButtons.Length];
+            if (bottleLabels != null)
+            {
+                Array.Copy(bottleLabels, resized, bottleLabels.Length);
+            }
+            bottleLabels = resized;
+        }
+
+        for (int i = 0; i < bottleButtons.Length; i++)
+        {
+            if (bottleLabels[i] == null && bottleButtons[i] != null)
+            {
+                bottleLabels[i] = bottleButtons[i].GetComponentInChildren<TMP_Text>(true);
+            }
+        }
+    }
+
+    private void ApplyBottleLabels()
+    {
+        if (bottleLabels == null)
+        {
+            return;
+        }
+
+        int count = Mathf.Min(bottleLabels.Length, DefaultBottleLabels.Length);
+        for (int i = 0; i < count; i++)
+        {
+            TMP_Text lbl = bottleLabels[i];
+            if (lbl != null && !string.Equals(lbl.text, DefaultBottleLabels[i], StringComparison.Ordinal))
+            {
+                lbl.text = DefaultBottleLabels[i];
+            }
+        }
+    }
+
+    private void SyncClueNoteVisibility()
+    {
+        if (clueNoteCard != null)
+        {
+            SetGameObjectActiveSafe(clueNoteCard, showClueNote);
+        }
+
+        if (clueNoteText != null)
+        {
+            if (showClueNote && string.IsNullOrEmpty(clueNoteText.text))
+            {
+                clueNoteText.text = DefaultClueMessage;
+            }
+
+            SetGameObjectActiveSafe(clueNoteText.gameObject, showClueNote);
         }
     }
 

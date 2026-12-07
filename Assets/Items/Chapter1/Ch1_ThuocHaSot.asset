@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::ItemData
   itemId: Ch1_ThuocHaSot
   displayName: "Thu\u1ED1c h\u1EA1 s\u1ED1t 500mg"
-  icon: {fileID: 7482667652216324306, guid: 311925a002f4447b3a28927169b83ea6, type: 3}
+  icon: {fileID: 21300000, guid: 4b06ad8366122d347987aabb580124c3, type: 3}
   description: "Thu\u1ED1c h\u1EA1 s\u1ED1t nh\xE3n xanh d\u01B0\u01A1ng 500mg d\xF9ng
     cho V\xE2n Nguy\u1EC7t \u1EDF Ng\xE0y 4."
   category: 0

@@ -6,7 +6,8 @@
         {
           "speaker": "",
           "text": "[Sáng ngày 6. Bạn tỉnh dậy bên bờ suối. Đầu đau như búa bổ. Ngồi cạnh bạn là một cô bé tết tóc cài chiếc kẹp màu đỏ... giống hệt bức ảnh trong biệt thự.]",
-          "portrait": ""
+          "portrait": "",
+          "clearStage": true
         },
         {
           "speaker": "{playerName}",
@@ -24,13 +25,13 @@
           "choiceText": "Cảm ơn em đã trông chừng anh, nhưng anh phải đi tìm vợ anh! (Bỏ đi)",
           "nextDialogueID": "nhanh_a_hien_thuc",
           "requiredPuzzleState": "",
-          "setPuzzleState": "Nhanh_A_Bo_Mac_Co_Be"
+          "setPuzzleState": "Ch1_Branch_Reality"
         },
         {
           "choiceText": "Đừng khóc, nín đi anh đưa về nhà rồi anh sẽ đi tìm vợ. (Giúp đỡ)",
           "nextDialogueID": "nhanh_b_tinh_mong",
           "requiredPuzzleState": "",
-          "setPuzzleState": "Nhanh_B_Giup_Do_Co_Be"
+          "setPuzzleState": "Ch1_Branch_Dream"
         }
       ]
     },
@@ -40,12 +41,14 @@
         {
           "speaker": "",
           "text": "[Bạn bỏ mặc cô bé, gượng dậy lê bước đi tìm Vân Nguyệt suốt ngày 6 và ngày 7. Đói khát, kiệt sức, vết thương trên đầu rỉ máu liên tục...]",
-          "portrait": ""
+          "portrait": "",
+          "clearStage": true
         },
         {
           "speaker": "",
           "text": "[Ngày 8 - đúng ngày lẽ ra là ngày cưới của hai người. Bạn tìm thấy Vân Nguyệt đang bị đất đá vùi lấp kẹt cứng gần chân đèo...]",
-          "portrait": ""
+          "portrait": "",
+          "clearStage": true
         },
         {
           "speaker": "{playerName}",
@@ -59,23 +62,13 @@
         },
         {
           "speaker": "",
-          "text": "[Bỗng một mảng sườn đồi sụp xuống! Vân Nguyệt dồn chút sức tàn cuối cùng... đẩy mạnh bạn ra ngoài! Đất đá đổ ập xuống vùi lấp cô ấy. Một hòn đá văng trúng đầu bạn...]",
-          "portrait": ""
-        },
-        {
-          "speaker": "",
-          "text": "Có điều gì đó anh vẫn chưa nhớ ra...",
-          "portrait": ""
+          "text": "[Bỗng một mảng sườn đồi sụp xuống! Vân Nguyệt dồn chút sức tàn cuối cùng... đẩy mạnh bạn ra ngoài! Đất đá đổ ập xuống vùi lấp cô ấy. Một hòn đá văng trúng đầu khiến bạn ngã gục bất tỉnh...]",
+          "portrait": "",
+          "clearStage": true
         }
       ],
-      "choices": [
-        {
-          "choiceText": "[Quay lại khoảnh khắc thức tỉnh bên bờ suối...]",
-          "nextDialogueID": "ngay_6_tinh_day",
-          "requiredPuzzleState": "",
-          "setPuzzleState": ""
-        }
-      ]
+      "choices": [],
+      "setPuzzleStateOnEnd": "Thuc_Tinh_Benh_Vien"
     },
     {
       "dialogueID": "nhanh_b_tinh_mong",
@@ -83,7 +76,8 @@
         {
           "speaker": "",
           "text": "[Bạn dắt tay cô bé đi xuyên qua rừng. Lạ thay, bạn chưa hề giới thiệu, nhưng cô bé lại lên tiếng...]",
-          "portrait": ""
+          "portrait": "",
+          "clearStage": true
         },
         {
           "speaker": "Cô bé",
@@ -93,17 +87,20 @@
         {
           "speaker": "",
           "text": "[Nhà cô bé có rất nhiều người, nhưng gương mặt ai cũng mờ nhòe. Chỉ trong nửa ngày, họ đã giúp bạn tìm thấy và kéo Vân Nguyệt ra khỏi đống đổ nát trước khi đợt sạt lở thứ hai ập tới.]",
-          "portrait": ""
+          "portrait": "",
+          "clearStage": true
         },
         {
           "speaker": "",
           "text": "[Những ngày sau đó thật yên bình. Trời vẫn mưa bão nhưng trên cao lại hiện ra một vầng trăng tròn sáng rõ... Ngày thứ 8, đội cứu hộ tiếp cận được khu vực.]",
-          "portrait": ""
+          "portrait": "",
+          "clearStage": true
         },
         {
           "speaker": "",
           "text": "[Xe cấp cứu thứ nhất đưa Vân Nguyệt đi trước. Khi bạn chuẩn bị bước lên chiếc xe thứ hai, cô bé kẹp tóc đỏ tiến lại gần, khẽ thì thầm...]",
-          "portrait": ""
+          "portrait": "",
+          "clearStage": true
         },
         {
           "speaker": "Cô bé",
@@ -114,9 +111,59 @@
       "choices": [
         {
           "choiceText": "Giật mình tỉnh giấc...",
-          "nextDialogueID": "benh_vien_tinh_giac",
+          "nextDialogueID": "",
           "requiredPuzzleState": "",
           "setPuzzleState": "Thuc_Tinh_Benh_Vien"
+        }
+      ]
+    },
+    {
+      "dialogueID": "benh_vien_hien_thuc",
+      "lines": [
+        {
+          "speaker": "",
+          "text": "[Tiếng máy đo nhịp tim đều đặn vang lên. Bạn nặng nề mở mắt. Trần nhà trắng toát nồng mùi thuốc sát trùng. Bên mép giường, cái Hoa - em gái bạn đang gục đầu, đôi mắt sưng đỏ.]",
+          "portrait": "",
+          "clearStage": true
+        },
+        {
+          "speaker": "{playerName}",
+          "text": "(Khàn đặc, ánh mắt trống rỗng) Hoa... anh vẫn còn sống sao? Còn... Nguyệt... đội cứu hộ có kịp kéo em ấy ra không...",
+          "portrait": "Main_YeuOt"
+        },
+        {
+          "speaker": "Hoa",
+          "text": "(Nắm chặt tay bạn, òa khóc nức nở) Anh ơi... mấy ngày sau bão đội cứu hộ mới vào tới chân đèo... Họ tìm thấy anh bất tỉnh vì đá văng trúng đầu ngay sát vạt đất sạt lở...",
+          "portrait": "Hoa_Khoc"
+        },
+        {
+          "speaker": "Hoa",
+          "text": "Chị Nguyệt bị đất đá vùi sâu quá... kẹt suốt hai ngày không ăn uống, đến lúc cứu hộ đào tới thì chị ấy đã không qua khỏi rồi anh ơi... Đúng vào ngày lẽ ra là lễ cưới của hai người...",
+          "portrait": "Hoa_Khoc"
+        },
+        {
+          "speaker": "{playerName}",
+          "text": "(Siết chặt ga giường, giọng vỡ vụn) Em ấy đã đẩy anh ra... ngay khoảnh khắc sườn đồi đổ sập... Anh đứng ngay trước mặt em ấy mà không thể giữ nổi tay em ấy...",
+          "portrait": "Main_TuyetVong"
+        },
+        {
+          "speaker": "Hoa",
+          "text": "Anh đừng tự dày vò mình nữa... Chị ấy liều mạng chỉ để anh được sống tiếp thôi mà...",
+          "portrait": "Hoa_Khoc"
+        },
+        {
+          "speaker": "",
+          "text": "[Cổ họng bạn nghẹn đắng, không thốt nổi thêm một lời. Trong đầu chỉ lặp đi lặp lại khoảnh khắc bàn tay Vân Nguyệt tuột khỏi tầm với giữa cơn mưa đất đá. Một khoảng trống lạnh lẽo bắt đầu nuốt chửng mọi thứ bên trong bạn.]",
+          "portrait": "",
+          "clearStage": true
+        }
+      ],
+      "choices": [
+        {
+          "choiceText": "(Lặng lẽ quay mặt vào tường, chìm vào khoảng không...)",
+          "nextDialogueID": "",
+          "requiredPuzzleState": "",
+          "setPuzzleState": "Hoan_Thanh_Game"
         }
       ]
     },
@@ -126,7 +173,8 @@
         {
           "speaker": "",
           "text": "[Tiếng còi xe cứu thương réo rắt. Bạn choàng mở mắt. Trần nhà trắng toát. Trong phòng bệnh, cái Hoa - em gái bạn đang gục đầu bên mép giường.]",
-          "portrait": ""
+          "portrait": "",
+          "clearStage": true
         },
         {
           "speaker": "{playerName}",
@@ -156,30 +204,59 @@
         {
           "speaker": "",
           "text": "[Ký ức vụn vỡ ùa về. Bàn tay bới đất. Đôi mắt Vân Nguyệt. Cú đẩy. Không có cô bé nào cả. Giấc mơ vừa rồi... chỉ là thứ đầu óc bạn tự dựng lên vì không thể chấp nhận sự thật... Vân Nguyệt đã chết để cứu bạn.]",
-          "portrait": ""
+          "portrait": "",
+          "clearStage": true
         }
       ],
       "choices": [
         {
           "choiceText": "(Gào thét đập phá trong tuyệt vọng)",
-          "nextDialogueID": "epilogue",
+          "nextDialogueID": "",
           "requiredPuzzleState": "",
           "setPuzzleState": "Hoan_Thanh_Game"
         }
       ]
     },
     {
-      "dialogueID": "epilogue",
+      "dialogueID": "epilogue_bad",
       "lines": [
         {
           "speaker": "",
-          "text": "[Ba tháng sau... Bạn xuất viện, được điều trị tâm lý ngoại trú tại nhà. Một đêm rằm, bạn ngồi đơn độc bên cửa sổ ngóng vầng trăng tròn...]",
-          "portrait": ""
+          "text": "[Ba tháng sau khi xuất viện, mọi thứ trong căn phòng nhỏ vẫn giữ nguyên như ngày trước chuyến đi định mệnh. Chỉ có sự tĩnh lặng kéo dài đến nghẹt thở.]",
+          "portrait": "",
+          "clearStage": true
         },
         {
           "speaker": "",
-          "text": "[Ở cuối hành lang tăm tối, cô bé cài kẹp tóc đỏ đứng lặng lẽ nhìn bạn...]",
-          "portrait": ""
+          "text": "[Ngày nối ngày trôi qua, nỗi trống rỗng và mặc cảm tội lỗi vì không thể cứu Vân Nguyệt dần bào mòn chút sức lực cuối cùng của {playerName}. Không còn giấc mộng nào để trốn chạy, cũng chẳng còn lý do để bước tiếp.]",
+          "portrait": "",
+          "clearStage": true
+        },
+        {
+          "speaker": "",
+          "text": "[Giữa căn phòng tối đặc không một ánh đèn, tiếng chiếc ghế gỗ đổ rầm xuống sàn vang lên lạnh lẽo. Sợi dây thừng siết chặt, anh khẽ khép mắt lại... lặng lẽ đi theo cô.]",
+          "portrait": "",
+          "clearStage": true,
+          "stopBgm": true,
+          "playSfx": "SFX_Ending_ChairFall"
+        }
+      ],
+      "choices": []
+    },
+    {
+      "dialogueID": "epilogue_open",
+      "lines": [
+        {
+          "speaker": "",
+          "text": "Ba tháng sau, {playerName} xuất viện. Cơ thể đã ổn định nhưng tinh thần gần như không khá hơn. Bác sĩ chuyển anh sang điều trị tâm lý ngoại trú tại nhà.",
+          "portrait": "",
+          "clearStage": true
+        },
+        {
+          "speaker": "",
+          "text": "Một đêm rằm, {playerName} ngồi một mình bên cửa sổ ngóng trăng – vầng trăng tròn mà anh từng muốn cùng Vân Nguyệt ngắm trên đồi Mộng Mơ. Ở cuối hành lang, cô bé cài kẹp tóc đỏ đứng lặng nhìn anh:",
+          "portrait": "",
+          "clearStage": true
         },
         {
           "speaker": "Cô bé",
@@ -187,14 +264,8 @@
           "portrait": "CoBe_BinhThuong"
         }
       ],
-      "choices": [
-        {
-          "choiceText": "Kết thúc Chapter 1",
-          "nextDialogueID": "post_credit",
-          "requiredPuzzleState": "",
-          "setPuzzleState": "Kich_Hoat_Credit"
-        }
-      ]
+      "choices": [],
+      "setPuzzleStateOnEnd": "Kich_Hoat_Credit"
     },
     {
       "dialogueID": "post_credit",
@@ -202,12 +273,14 @@
         {
           "speaker": "",
           "text": "[CẢNH SAU DANH ĐỀ - Trạm dừng chân Mộng Mơ]",
-          "portrait": ""
+          "portrait": "",
+          "clearStage": true
         },
         {
           "speaker": "",
           "text": "[Mây đen lại kéo về trên đỉnh đèo Mệnh Khư. Một cặp đôi trẻ dừng xe hỏi thuê xe máy. Ông lão nhìn họ, chậm rãi nói...]",
-          "portrait": ""
+          "portrait": "",
+          "clearStage": true
         },
         {
           "speaker": "Ông lão",

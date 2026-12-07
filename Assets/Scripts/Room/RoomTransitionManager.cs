@@ -11,6 +11,7 @@ using UnityEngine;
 public class RoomTransitionManager : MonoBehaviour
 {
     private const string DefaultSpawnId = "Default";
+    private const float FixedRoomCameraZ = -10f;
 
     // Singleton gọn nhẹ theo vòng đời Scene hiện tại (KHÔNG dùng DontDestroyOnLoad)
     public static RoomTransitionManager Instance { get; private set; }
@@ -23,6 +24,9 @@ public class RoomTransitionManager : MonoBehaviour
 
     /// <summary>Mã điểm spawn gần nhất đã đưa nhân vật vào phòng hiện tại.</summary>
     public string CurrentSpawnPointId { get; private set; } = string.Empty;
+
+    /// <summary>Tham chiếu RoomNode hiện tại nhân vật đang đứng.</summary>
+    public RoomNode CurrentRoom => _currentRoom;
 
     /// <summary>Sự kiện phát ngay khi đổi phòng xong (truyền roomId, spawnPointId).</summary>
     public event Action<string, string> OnRoomChanged;
@@ -62,15 +66,28 @@ public class RoomTransitionManager : MonoBehaviour
     [Tooltip("CinemachineConfiner2D gắn trên Camera để tự động cập nhật BoundingShape2D theo từng phòng.")]
     [SerializeField] private CinemachineConfiner2D cameraConfiner;
 
+    [Header("Nhân vật đồng hành dẫn đường (Tùy chọn)")]
+    [Tooltip("EscortFollowerController tự động đi cùng MainCharacter sang phòng mới khi đang kích hoạt chế độ dẫn đường.")]
+    [SerializeField] private EscortFollowerController escortFollower;
+
     [Header("Âm thanh mặc định (Tùy chọn)")]
     [Tooltip("Mã nhạc nền mặc định phát khi Scene không có Chapter1Director (tra cứu qua AudioKeys / AudioLibrary).")]
     [SerializeField] private string defaultGameplayBgmId = AudioKeys.BGM_Mansion_Calm;
 
+    [Header("Hiệu ứng hạt bụi môi trường 2D (Tùy chọn)")]
+    [Tooltip("AtmosphericDustController tự đổi mật độ hạt giữa phòng trong nhà và cảnh ngoài trời. Để trống sẽ dùng Instance.")]
+    [SerializeField] private AtmosphericDustController atmosphericDust;
+
+    [Tooltip("HudEnvironmentTintController tự đổi sắc độ chữ HUD (Mục tiêu & Gợi ý [E]) theo môi trường phòng. Để trống sẽ dùng Instance.")]
+    [SerializeField] private HudEnvironmentTintController hudEnvironmentTint;
+
     // Bảng tra cứu O(1) xây 1 lần trong Awake() — tuyệt đối không gọi Find() trong lúc chơi
     private readonly Dictionary<string, RoomNode> _roomLookup = new Dictionary<string, RoomNode>(StringComparer.OrdinalIgnoreCase);
 
-    // Cache sẵn Rigidbody2D của nhân vật để reset linearVelocity về 0 mà không gọi GetComponent() lúc chuyển phòng
+    // Cache sẵn Rigidbody2D, PlayerController và Main Camera để cập nhật 0-GC khi chuyển phòng
     private Rigidbody2D _playerRigidbody;
+    private PlayerController _playerController;
+    private Camera _cachedMainCamera;
     private RoomNode _currentRoom;
     private Coroutine _transitionCoroutine;
 
@@ -306,6 +323,15 @@ public class RoomTransitionManager : MonoBehaviour
             }
         }
 
+        if (escortFollower != null && escortFollower.IsEscorting)
+        {
+            escortFollower.SnapToTargetInRoom(null);
+        }
+
+        // Dừng âm thanh mưa/gió và ẩn sạch hạt bụi khi ẩn toàn bộ phòng cho cắt cảnh màn đen
+        AudioManager.Instance?.StopAmbient(0.3f);
+        ResolveAtmosphericDust()?.SetVisible(false, clearImmediately: true);
+
         _currentRoom = null;
     }
 
@@ -343,6 +369,12 @@ public class RoomTransitionManager : MonoBehaviour
         // Khối try/finally chống Softlock kẹt màn hình đen hoặc kẹt blocksRaycasts trong mọi tình huống
         try
         {
+            // Phát tiếng mở cửa khi chuyển giữa các phòng nội thất (không phát với cảnh ngoại cảnh / Phòng Bệnh Viện)
+            if (ShouldPlayInteriorDoorSfx(_currentRoom, targetRoom))
+            {
+                AudioManager.Instance?.PlaySFX(AudioKeys.SFX_Door_Open);
+            }
+
             // 1. Bật chặn click xuyên UI ngay khi bắt đầu Fade Out
             if (fadeCanvasGroup != null)
             {
@@ -431,14 +463,22 @@ public class RoomTransitionManager : MonoBehaviour
 
         targetRoom.SetRoomActive(true);
 
-        Vector3 positionDelta = Vector3.zero;
         if (playerTransform != null)
         {
+            // Bật lại MainCharacter trước khi đặt vị trí nếu phòng mới cho phép hiển thị nhân vật
+            bool shouldShowCharacter = !targetRoom.hideCharacterInRoom;
+            if (shouldShowCharacter && !playerTransform.gameObject.activeSelf)
+            {
+                playerTransform.gameObject.SetActive(true);
+            }
+
             Transform spawnPoint = targetRoom.GetSpawnPoint(targetSpawnPointId);
             Vector3 oldPosition = playerTransform.position;
 
-            // Giữ nguyên trục Z của nhân vật 2D để tránh lỗi bị lùi ra sau background hoặc camera
-            Vector3 targetPosition = new Vector3(spawnPoint.position.x, spawnPoint.position.y, oldPosition.z);
+            // Ép vị trí spawn khớp chính xác mặt sàn ngang (GetWorldFloorY) và kẹp trong biên phòng (ClampWorldX)
+            float clampedSpawnX = targetRoom.ClampWorldX(spawnPoint.position.x);
+            float worldFloorY = targetRoom.GetWorldFloorY();
+            Vector3 targetPosition = new Vector3(clampedSpawnX, worldFloorY, oldPosition.z);
 
             // Reset vận tốc Rigidbody2D (API Unity 6 linearVelocity) trước khi đặt vị trí để chống trôi quán tính
             if (_playerRigidbody != null)
@@ -449,11 +489,41 @@ public class RoomTransitionManager : MonoBehaviour
             }
 
             playerTransform.position = targetPosition;
-            positionDelta = targetPosition - oldPosition;
+
+            // Đồng bộ tỉ lệ MainCharacter khớp phối cảnh từng phòng (luôn giữ scale dương vì hướng trái/phải dùng SpriteRenderer.flipX)
+            float safeCharacterScale = targetRoom.characterScale > 0.01f ? targetRoom.characterScale : 1f;
+            playerTransform.localScale = new Vector3(safeCharacterScale, safeCharacterScale, 1f);
+
+            // Truyền RoomNode mới cho PlayerController để đồng bộ giới hạn đi bộ ngang & danh sách Interactable
+            if (_playerController != null)
+            {
+                _playerController.SetActiveRoom(targetRoom);
+            }
+
+            // Tự động ẩn MainCharacter trong các phòng ngoại cảnh thuần Visual Novel (hideCharacterInRoom == true)
+            if (!shouldShowCharacter && playerTransform.gameObject.activeSelf)
+            {
+                playerTransform.gameObject.SetActive(false);
+            }
         }
 
-        // Đồng bộ Cinemachine 3: cập nhật biên giới hạn phòng mới và báo camera nhảy tức thì (không trượt mượt từ phòng cũ)
-        UpdateCinemachineForRoom(targetRoom, positionDelta);
+        // Đồng bộ vị trí, biên phòng và tỉ lệ cho nhân vật đồng hành nếu đang trong nhiệm vụ dẫn đường
+        if (escortFollower != null && escortFollower.IsEscorting)
+        {
+            escortFollower.SnapToTargetInRoom(targetRoom);
+        }
+
+        // Đồng bộ ánh sáng cúp điện & đèn pin theo phòng mới (tự ẩn đèn pin và giữ nền sáng ở các phòng ngoại cảnh)
+        if (PowerOutageLightingController.Instance != null)
+        {
+            PowerOutageLightingController.Instance.HandleRoomSwitched(targetRoom);
+        }
+
+        // Đồng bộ cường độ tiếng mưa gió môi trường giữa ngoài trời (1.0) và trong nhà (0.32)
+        SyncAmbientForRoom(targetRoom);
+
+        // Khóa Camera cố định vào tâm phòng mới (Fixed Room Camera) và cắt nội suy để không trượt ngang qua khoảng không
+        UpdateCinemachineForRoom(targetRoom);
 
         _currentRoom = targetRoom;
         CurrentRoomId = targetRoom.RoomId;
@@ -463,30 +533,157 @@ public class RoomTransitionManager : MonoBehaviour
         OnRoomChanged?.Invoke(CurrentRoomId, CurrentSpawnPointId);
     }
 
-    private void UpdateCinemachineForRoom(RoomNode targetRoom, Vector3 playerPositionDelta)
+    private void UpdateCinemachineForRoom(RoomNode targetRoom)
     {
-        // Cập nhật BoundingShape2D của CinemachineConfiner2D và xóa cache biên cũ trước khi warp camera
+        if (targetRoom == null)
+        {
+            return;
+        }
+
+        // Cập nhật BoundingShape2D của CinemachineConfiner2D và xóa cache biên cũ
         if (cameraConfiner != null)
         {
             cameraConfiner.BoundingShape2D = targetRoom.CameraBounds;
             cameraConfiner.InvalidateBoundingShapeCache();
         }
 
-        // Báo CinemachineCamera nhảy tức thì theo độ dời của nhân vật, tránh hiệu ứng lia camera xuyên tường
-        if (virtualCamera != null && playerTransform != null)
+        // Tâm phòng đích (giữ nguyên trục Z = -10f để nhìn trọn mặt phẳng 2D của phòng)
+        Vector3 roomCenterCamPos = new Vector3(targetRoom.transform.position.x, targetRoom.transform.position.y, FixedRoomCameraZ);
+
+        if (virtualCamera != null)
         {
-            virtualCamera.OnTargetObjectWarped(playerTransform, playerPositionDelta);
+            // Khóa cố định CinemachineCamera vào tâm RoomNode thay vì bám theo MainCharacter
+            CameraTarget camTarget = virtualCamera.Target;
+            camTarget.TrackingTarget = targetRoom.transform;
+            virtualCamera.Target = camTarget;
+
+            // Nhảy tức thì về tâm phòng mới và hủy trạng thái nội suy cũ để không bị trượt ngang qua khoảng đen
+            virtualCamera.transform.position = roomCenterCamPos;
+            virtualCamera.ForceCameraPosition(roomCenterCamPos, Quaternion.identity);
+            virtualCamera.PreviousStateIsValid = false;
+        }
+
+        // Đồng bộ trực tiếp vị trí Main Camera ở cùng frame để tránh chớp khung hình cũ khi khởi tạo / Load Save
+        if (_cachedMainCamera == null)
+        {
+            _cachedMainCamera = Camera.main;
+        }
+
+        if (_cachedMainCamera != null)
+        {
+            _cachedMainCamera.transform.position = roomCenterCamPos;
         }
     }
 
     // ================= KHỞI TẠO & TIỆN ÍCH NỘI BỘ =================
+
+    private static bool ShouldPlayInteriorDoorSfx(RoomNode fromRoom, RoomNode toRoom)
+    {
+        if (fromRoom == null || toRoom == null || fromRoom == toRoom)
+        {
+            return false;
+        }
+
+        if (fromRoom.hideCharacterInRoom || toRoom.hideCharacterInRoom)
+        {
+            return false;
+        }
+
+        // Loại trừ các cảnh ngoại cảnh & Phòng Bệnh Viện chuyển bằng cutscene màn đen
+        return !IsNonInteriorCutsceneRoom(fromRoom.RoomId) && !IsNonInteriorCutsceneRoom(toRoom.RoomId);
+    }
+
+    private void SyncAmbientForRoom(RoomNode targetRoom)
+    {
+        if (targetRoom == null)
+        {
+            return;
+        }
+
+        string roomId = targetRoom.RoomId;
+        bool isOutdoor = IsOutdoorRainWindRoom(roomId) || string.Equals(roomId, "Ch1_BoSuoi", StringComparison.OrdinalIgnoreCase);
+
+        // Đồng bộ hạt bụi 2D theo không gian trong nhà / ngoài trời
+        AtmosphericDustController dust = ResolveAtmosphericDust();
+        if (dust != null)
+        {
+            dust.SetEnvironmentMode(isOutdoor);
+            dust.SetVisible(true);
+        }
+
+        // Đồng bộ sắc độ chữ HUD (Thanh mục tiêu + Gợi ý [E]) theo môi trường phòng & trạng thái cúp điện
+        HudEnvironmentTintController hudTint = ResolveHudEnvironmentTint();
+        if (hudTint != null)
+        {
+            bool isOutage = AtmospherePostProcessController.Instance != null
+                ? AtmospherePostProcessController.Instance.IsPowerOutageState
+                : (PowerOutageLightingController.Instance != null && PowerOutageLightingController.Instance.IsCurrentlyInPowerOutage());
+            hudTint.SetEnvironmentTint(isOutdoor, isOutage, instant: false);
+        }
+
+        if (AudioManager.Instance == null)
+        {
+            return;
+        }
+
+        if (IsSilentAmbientRoom(roomId))
+        {
+            // Tắt mưa gió ở phòng bệnh viện hiện đại hoặc bờ suối sáng nắng
+            AudioManager.Instance.StopAmbient(0.4f);
+            return;
+        }
+
+        // Tự động khởi chạy vòng lặp mưa gió mặc định nếu chưa phát, sau đó chỉnh cường độ theo không gian
+        AudioManager.Instance.PlayDefaultAmbient(1f, 0.6f);
+        float intensity = IsOutdoorRainWindRoom(roomId) ? 1.0f : 0.32f;
+        AudioManager.Instance.SetAmbientIntensity(intensity, 0.5f);
+    }
+
+    private AtmosphericDustController ResolveAtmosphericDust()
+    {
+        return atmosphericDust != null ? atmosphericDust : AtmosphericDustController.Instance;
+    }
+
+    private HudEnvironmentTintController ResolveHudEnvironmentTint()
+    {
+        return hudEnvironmentTint != null ? hudEnvironmentTint : HudEnvironmentTintController.Instance;
+    }
+
+    private static bool IsOutdoorRainWindRoom(string roomId)
+    {
+        if (string.IsNullOrEmpty(roomId)) return false;
+
+        return string.Equals(roomId, "Ch1_TramDungChan", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(roomId, "Ch1_DeoMenhKhu", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsSilentAmbientRoom(string roomId)
+    {
+        if (string.IsNullOrEmpty(roomId)) return false;
+
+        return string.Equals(roomId, "Ch1_PhongBenhVien", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(roomId, "Ch1_BoSuoi", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsNonInteriorCutsceneRoom(string roomId)
+    {
+        if (string.IsNullOrEmpty(roomId)) return false;
+
+        return string.Equals(roomId, "Ch1_PhongBenhVien", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(roomId, "Ch1_BoSuoi", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(roomId, "Ch1_TramDungChan", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(roomId, "Ch1_DeoMenhKhu", StringComparison.OrdinalIgnoreCase);
+    }
 
     private void CacheComponents()
     {
         if (playerTransform != null)
         {
             _playerRigidbody = playerTransform.GetComponent<Rigidbody2D>();
+            _playerController = playerTransform.GetComponent<PlayerController>();
         }
+
+        _cachedMainCamera = Camera.main;
 
         // Dự phòng 1 lần duy nhất trong Awake() nếu người dùng chưa kéo CinemachineCamera trên Inspector
         if (virtualCamera == null)

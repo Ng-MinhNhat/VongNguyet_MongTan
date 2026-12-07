@@ -33,6 +33,23 @@ public class RoomNode : MonoBehaviour
     [Tooltip("Các vị trí nhân vật xuất hiện tùy theo cửa đi vào (VD: Default, From_PhongNgu...).")]
     [SerializeField] private List<RoomSpawnPoint> spawnPoints = new List<RoomSpawnPoint>();
 
+    [Header("Vùng đi bộ ngang 2D Side-Scrolling (Local Space)")]
+    [Tooltip("Bật (true) để tự động ẩn MainCharacter trong các phòng ngoại cảnh thuần Visual Novel (VD: Room_TramDungChan, Room_BoSuoi).")]
+    public bool hideCharacterInRoom = false;
+
+    [Tooltip("Độ cao mặt sàn trục Y nơi nhân vật đứng theo tọa độ cục bộ của phòng.")]
+    public float floorLocalY = -2.8f;
+
+    [Tooltip("Biên trái trục X ngăn nhân vật đi xuyên tường trái (tọa độ cục bộ của phòng).")]
+    public float minLocalX = -7.5f;
+
+    [Tooltip("Biên phải trục X ngăn nhân vật đi xuyên tường phải (tọa độ cục bộ của phòng).")]
+    public float maxLocalX = 7.5f;
+
+    [Tooltip("Tỉ lệ độ lớn MainCharacter trong phòng này để khớp phối cảnh (VD: 60–70% chiều cao cửa). Luôn giữ số dương vì lật hướng dùng SpriteRenderer.flipX.")]
+    [Min(0.05f)]
+    public float characterScale = 1f;
+
     /// <summary>Mã định danh duy nhất của phòng.</summary>
     public string RoomId => roomId;
 
@@ -41,6 +58,20 @@ public class RoomNode : MonoBehaviour
 
     /// <summary>Danh sách chỉ đọc các điểm spawn đã cấu hình trên phòng.</summary>
     public IReadOnlyList<RoomSpawnPoint> SpawnPoints => spawnPoints;
+
+    /// <summary>Trả về tọa độ Y mặt sàn trong World Space (0 GC) để khóa cứng trục Y của MainCharacter.</summary>
+    public float GetWorldFloorY()
+    {
+        return transform.position.y + floorLocalY;
+    }
+
+    /// <summary>Kẹp tọa độ X trong World Space vào đúng biên trái/phải của phòng (0 GC, chống đi xuyên tường).</summary>
+    public float ClampWorldX(float worldX)
+    {
+        float minX = transform.position.x + Mathf.Min(minLocalX, maxLocalX);
+        float maxX = transform.position.x + Mathf.Max(minLocalX, maxLocalX);
+        return Mathf.Clamp(worldX, minX, maxX);
+    }
 
     /// <summary>
     /// Tra cứu điểm xuất hiện theo spawnId (không phân biệt hoa thường).
@@ -88,4 +119,23 @@ public class RoomNode : MonoBehaviour
             gameObject.SetActive(isActive);
         }
     }
+
+#if UNITY_EDITOR
+    private void OnDrawGizmosSelected()
+    {
+        // Vẽ đường sàn đi bộ màu xanh lá kèm 2 vạch đứng hai đầu để căn trực tiếp trên tranh nền trong Scene View
+        float safeMinX = Mathf.Min(minLocalX, maxLocalX);
+        float safeMaxX = Mathf.Max(minLocalX, maxLocalX);
+        Vector3 leftPoint = transform.TransformPoint(new Vector3(safeMinX, floorLocalY, 0f));
+        Vector3 rightPoint = transform.TransformPoint(new Vector3(safeMaxX, floorLocalY, 0f));
+
+        Gizmos.color = Color.green;
+        Gizmos.DrawLine(leftPoint, rightPoint);
+
+        const float endTickHalfHeight = 0.6f;
+        Vector3 tickOffset = new Vector3(0f, endTickHalfHeight, 0f);
+        Gizmos.DrawLine(leftPoint - tickOffset, leftPoint + tickOffset);
+        Gizmos.DrawLine(rightPoint - tickOffset, rightPoint + tickOffset);
+    }
+#endif
 }

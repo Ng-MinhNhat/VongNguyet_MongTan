@@ -18,115 +18,203 @@ MonoBehaviour:
     defaultVolume: 0.75
     loop: 1
     pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
   - key: BGM_Mansion_Calm
     clip: {fileID: 8300000, guid: b62db3202e64a3a4db649b3aeebf2ae7, type: 3}
     defaultVolume: 0.75
     loop: 1
     pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
   - key: BGM_Mansion_Tension
     clip: {fileID: 8300000, guid: 7f2d379114b4fff43befad49243daeb5, type: 3}
     defaultVolume: 0.75
     loop: 1
     pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
   - key: BGM_Flood_Panic
     clip: {fileID: 8300000, guid: e30edb198ff147f40ad2f58e56c33fb3, type: 3}
     defaultVolume: 0.75
     loop: 1
     pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
   - key: BGM_Epilogue
     clip: {fileID: 8300000, guid: 10750ce6977f84c4e92cbd6da2aa834b, type: 3}
     defaultVolume: 0.75
     loop: 1
     pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
+  - key: BGM_Ending_Bad
+    clip: {fileID: 8300000, guid: 10750ce6977f84c4e92cbd6da2aa834b, type: 3}
+    defaultVolume: 0.72
+    loop: 1
+    pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
+  - key: BGM_Ending_Open
+    clip: {fileID: 8300000, guid: 10750ce6977f84c4e92cbd6da2aa834b, type: 3}
+    defaultVolume: 0.72
+    loop: 1
+    pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
   ambienceEntries:
   - key: AMB_Rain_Light
     clip: {fileID: 8300000, guid: f9b2ac29daf685243a0f78f6bf755cb0, type: 3}
     defaultVolume: 0.3
     loop: 1
     pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
   - key: AMB_Rain_Heavy
     clip: {fileID: 8300000, guid: 069c9aa79b5a51b49aafa2324fd3dfa4, type: 3}
     defaultVolume: 0.8
     loop: 1
     pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
   - key: AMB_Mansion_Silent
     clip: {fileID: 8300000, guid: 73220f2e9f2b8cc46951ffea23700dda, type: 3}
     defaultVolume: 0.8
     loop: 1
     pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
   - key: AMB_Stream_Morning
     clip: {fileID: 8300000, guid: ee9054ce357a06e4a990324b7709ca02, type: 3}
     defaultVolume: 0.8
     loop: 1
     pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
+  - key: AMB_Hospital_Monitor
+    clip: {fileID: 8300000, guid: ee9054ce357a06e4a990324b7709ca02, type: 3}
+    defaultVolume: 0.55
+    loop: 1
+    pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
   sfxEntries:
   - key: SFX_UI_Click
     clip: {fileID: 8300000, guid: 778fa783440a5ee4db85b361abc882ea, type: 3}
     defaultVolume: 0.9
     loop: 0
     pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
   - key: SFX_Door_Open
     clip: {fileID: 8300000, guid: 6cd566c3ce123f44c931b5361d479140, type: 3}
     defaultVolume: 0.9
     loop: 0
     pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
   - key: SFX_Door_Locked
     clip: {fileID: 8300000, guid: 661c1d75950792e4bac45987536bc4b1, type: 3}
     defaultVolume: 0.9
     loop: 0
     pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
   - key: SFX_Item_Pickup
     clip: {fileID: 8300000, guid: a72e09b738cae9d44a07d857bb5254d0, type: 3}
     defaultVolume: 0.9
     loop: 0
     pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
   - key: SFX_Paper_Rustle
     clip: {fileID: 8300000, guid: 769c9b694e5c8d742926524ce940d6c6, type: 3}
     defaultVolume: 0.9
     loop: 0
     pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
   - key: SFX_Fuse_Switch
     clip: {fileID: 8300000, guid: 2a497891614a78044b018ca5bcf52545, type: 3}
     defaultVolume: 0.9
     loop: 0
     pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
   - key: SFX_Power_Out
     clip: {fileID: 8300000, guid: 1594b5b628e20f742b50b7b5e002d0b3, type: 3}
     defaultVolume: 0.9
     loop: 0
     pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
   - key: SFX_Power_On
     clip: {fileID: 8300000, guid: 499b56446163b43439e03b9dfd3416d6, type: 3}
     defaultVolume: 0.9
     loop: 0
     pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
   - key: SFX_Keypad_Beep
     clip: {fileID: 8300000, guid: 94720aafd71f3334c9e49665562a042b, type: 3}
     defaultVolume: 0.9
     loop: 0
     pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
   - key: SFX_Keypad_Success
     clip: {fileID: 8300000, guid: f1c85521fa586d444b334e017e4cff3b, type: 3}
     defaultVolume: 0.9
     loop: 0
     pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
   - key: SFX_Keypad_Error
     clip: {fileID: 8300000, guid: 3ba5356271379604c9f19b820f6843d6, type: 3}
     defaultVolume: 0.9
     loop: 0
     pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
   - key: SFX_Medicine_Pick
     clip: {fileID: 8300000, guid: 8223a1e0a3b4c7149af60880b3326f1c, type: 3}
     defaultVolume: 0.9
     loop: 0
     pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
   - key: SFX_Thunder
     clip: {fileID: 8300000, guid: f4f5fd4de7a44de4c842b8cf51359894, type: 3}
     defaultVolume: 0.9
     loop: 0
     pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
   - key: SFX_FlashFlood
     clip: {fileID: 8300000, guid: 95a3393b78173c841a510e199400c2b9, type: 3}
     defaultVolume: 0.9
     loop: 0
     pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
+  - key: SFX_Footstep
+    clip: {fileID: 8300000, guid: 95a3393b78173c841a510e199400c2b9, type: 3}
+    defaultVolume: 0.55
+    loop: 0
+    pitchVariance: 0
+    pitchMin: 0.92
+    pitchMax: 1.08
+  - key: SFX_Ending_ChairFall
+    clip: {fileID: 8300000, guid: b226e04e873605743845785f960baaec, type: 3}
+    defaultVolume: 0.95
+    loop: 0
+    pitchVariance: 0
+    pitchMin: 1
+    pitchMax: 1
+  - key: SFX_DialogueBlip
+    clip: {fileID: 8300000, guid: 0687defbd2c50134e87fc1e81dc433de, type: 3}
+    defaultVolume: 0.85
+    loop: 0
+    pitchVariance: 0
+    pitchMin: 0.94
+    pitchMax: 1.06

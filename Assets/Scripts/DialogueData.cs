@@ -38,6 +38,12 @@ public class DialogueLine
     /// <summary>Nếu true: ẩn toàn bộ nhân vật đứng trên sân khấu ở dòng này (hợp cảnh dẫn chuyện / chuyển cảnh).</summary>
     public bool clearStage;
     public PuzzleStateCommand setPuzzleState; // Tự động null nếu dòng thoại JSON không có lệnh này
+
+    /// <summary>Tùy chọn: nếu true sẽ cắt nhanh nhạc nền BGM hiện tại (~0.1s) ngay khi dòng thoại này hiển thị.</summary>
+    public bool stopBgm;
+
+    /// <summary>Tùy chọn: mã khóa SFX trong AudioLibrary cần phát đúng 1 lần khi dòng thoại này hiển thị (VD: "SFX_Ending_ChairFall").</summary>
+    public string playSfx;
 }
 
 /// <summary>

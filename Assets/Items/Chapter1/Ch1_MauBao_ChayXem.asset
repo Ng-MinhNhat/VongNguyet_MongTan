@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::ItemData
   itemId: Ch1_MauBao_ChayXem
   displayName: "M\u1EA9u b\xE1o c\u0169 ch\xE1y x\xE9m"
-  icon: {fileID: 7482667652216324306, guid: 311925a002f4447b3a28927169b83ea6, type: 3}
+  icon: {fileID: 21300000, guid: 752e38bf21fefce44a989f9aa2cf6130, type: 3}
   description: "M\u1ED9t m\u1EA9u b\xE1o c\u0169 b\u1ECB ch\xE1y x\xE9m ph\u1EA7n
     m\xE9p, nh\u1EAFc t\u1EDBi v\u1EE5 s\u1EA1t l\u1EDF tr\xEAn \u0111\xE8o M\u1EC7nh
     Kh\u01B0."

@@ -1,4 +1,7 @@
 using UnityEngine;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
 [RequireComponent(typeof(BoxCollider2D))] // Đảm bảo luôn có vùng va chạm
 public class DialogueTrigger : MonoBehaviour
@@ -12,24 +15,48 @@ public class DialogueTrigger : MonoBehaviour
     
     [Header("Cài đặt tương tác")]
     [Tooltip("Phím dùng để tương tác khi đứng gần")]
-    [SerializeField] private KeyCode interactKey = KeyCode.E;
+    [SerializeField] private KeyCode interactKey = PCInputBindings.InteractKey;
+
+    [Header("Nhãn gợi ý nổi & Ẩn Placeholder")]
+    [Tooltip("Nội dung hiển thị trên nhãn [E] nổi (VD: Kiểm tra Két sắt). Để trống sẽ tự suy ra từ tên vật thể.")]
+    [SerializeField] private string customPromptLabel = string.Empty;
+
+    [Tooltip("Bật (true) sau khi đã căn xong vị trí trên tranh để ẩn ô vuông placeholder (alpha = 0) mà vẫn giữ BoxCollider2D và nhãn [E].")]
+    [SerializeField] private bool hidePlaceholderVisual = false;
 
     // Biến để biết nhân vật có đang đứng trong vùng tương tác hay không
     private bool isPlayerInRange = false;
 
-    // Cache sẵn ItemLockPuzzle ở Awake() để tuyệt đối không gọi GetComponent() trong Update()
+    // Cache sẵn Component và nhãn ở Awake() để tuyệt đối không gọi GetComponent() trong Update()
     private ItemLockPuzzle _itemLockPuzzle;
+    private Collider2D _collider2D;
+    private SpriteRenderer _spriteRenderer;
+    private string _cachedPromptLabel;
 
     private void Awake()
     {
         _itemLockPuzzle = GetComponent<ItemLockPuzzle>();
+        _collider2D = GetComponent<Collider2D>();
+        _spriteRenderer = GetComponent<SpriteRenderer>();
+        _cachedPromptLabel = ResolvePromptLabel();
+
+        InteractionPromptUI.ApplyPlaceholderVisualAlpha(_spriteRenderer, hidePlaceholderVisual);
+    }
+
+    private void OnValidate()
+    {
+        if (hidePlaceholderVisual)
+        {
+            InteractionPromptUI.ApplyPlaceholderVisualAlpha(GetComponent<SpriteRenderer>(), true);
+        }
     }
 
     private void OnDisable()
     {
         // Edge Case chuyển phòng: khi RoomNode tắt GameObject lúc người chơi đứng trong vùng Trigger,
-        // Unity không gọi OnTriggerExit2D -> phải reset cờ để tránh kẹt trạng thái khi bật lại phòng
+        // Unity không gọi OnTriggerExit2D -> phải reset cờ và ẩn nhãn gợi ý để tránh kẹt trạng thái
         isPlayerInRange = false;
+        InteractionPromptUI.HidePrompt(this);
     }
 
     private void Update()
@@ -44,11 +71,7 @@ public class DialogueTrigger : MonoBehaviour
         if (KeypadUIController.Instance != null && KeypadUIController.Instance.IsOpen) return;
         if (ItemInspectUIController.Instance != null && ItemInspectUIController.Instance.IsOpen) return;
 
-#if ENABLE_LEGACY_INPUT_MANAGER
-        if (!Input.GetKeyDown(interactKey)) return;
-#else
-        return;
-#endif
+        if (!WasInteractKeyPressed()) return;
 
         // Nếu vật thể có gắn ItemLockPuzzle (VD: Két Sắt) -> nhường quyền xử lý chính cho câu đố
         if (_itemLockPuzzle != null)
@@ -65,21 +88,58 @@ public class DialogueTrigger : MonoBehaviour
     private void OnTriggerEnter2D(Collider2D collision)
     {
         // Kiểm tra xem vật chạm vào có phải là Nhân vật chính (Player) không
-        if (collision.CompareTag("Player"))
+        if (IsPlayerCollider(collision))
         {
             isPlayerInRange = true;
+            InteractionPromptUI.ShowPrompt(this, transform, _collider2D, _cachedPromptLabel, interactKey);
             Debug.Log("[DialogueTrigger] Đã vào vùng tương tác. Bấm 'E' để tương tác.");
+        }
+    }
+
+    private void OnTriggerStay2D(Collider2D collision)
+    {
+        if (!isPlayerInRange && IsPlayerCollider(collision))
+        {
+            isPlayerInRange = true;
+            InteractionPromptUI.ShowPrompt(this, transform, _collider2D, _cachedPromptLabel, interactKey);
         }
     }
 
     // Bắt sự kiện khi vật thể rời khỏi vùng Trigger
     private void OnTriggerExit2D(Collider2D collision)
     {
-        if (collision.CompareTag("Player"))
+        if (IsPlayerCollider(collision))
         {
             isPlayerInRange = false;
+            InteractionPromptUI.HidePrompt(this);
             Debug.Log("[DialogueTrigger] Đã rời khỏi vùng tương tác.");
         }
+    }
+
+    private static bool IsPlayerCollider(Collider2D collision)
+    {
+        if (collision == null) return false;
+        return collision.CompareTag("Player") || collision.GetComponent<PlayerController>() != null;
+    }
+
+    private string ResolvePromptLabel()
+    {
+        if (!string.IsNullOrWhiteSpace(customPromptLabel))
+        {
+            return customPromptLabel.Trim();
+        }
+
+        if (gameObject.name.IndexOf("KetSat", System.StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            return "Kiểm tra Két sắt";
+        }
+
+        return $"Kiểm tra {gameObject.name}";
+    }
+
+    private bool WasInteractKeyPressed()
+    {
+        return PCInputBindings.WasInteractKeyPressed();
     }
 
     /// <summary>Gọi đoạn thoại mặc định theo trường sequenceID cấu hình trên Inspector.</summary>

@@ -35,7 +35,7 @@ public class KeypadInteractable : MonoBehaviour
 
     [Header("Cài đặt tương tác (PC & Mobile)")]
     [Tooltip("Phím tương tác khi nhân vật đứng trong vùng Trigger trên PC.")]
-    [SerializeField] private KeyCode interactKey = KeyCode.E;
+    [SerializeField] private KeyCode interactKey = PCInputBindings.InteractKey;
 
     [Tooltip("Cho phép người chơi click chuột (PC) hoặc chạm trực tiếp (Mobile) lên Collider2D của vật thể.")]
     [SerializeField] private bool allowDirectClickOrTouch = true;
@@ -66,9 +66,18 @@ public class KeypadInteractable : MonoBehaviour
     [Tooltip("Tùy chọn: chạy khi người chơi đóng bảng nhập mật mã mà chưa giải được.")]
     [SerializeField] private UnityEvent onClosedWithoutSolving;
 
-    // Cache sẵn Component và callback ở Awake() — tuyệt đối không gọi Find()/GetComponent() trong Update()
+    [Header("Nhãn gợi ý nổi & Ẩn Placeholder")]
+    [Tooltip("Nội dung hiển thị trên nhãn [E] nổi. Để trống sẽ tự lấy từ keypadTitle.")]
+    [SerializeField] private string customPromptLabel = string.Empty;
+
+    [Tooltip("Bật (true) sau khi đã căn xong vị trí trên tranh để ẩn ô vuông placeholder (alpha = 0) mà vẫn giữ BoxCollider2D và nhãn [E].")]
+    [SerializeField] private bool hidePlaceholderVisual = false;
+
+    // Cache sẵn Component, nhãn và callback ở Awake() — tuyệt đối không gọi Find()/GetComponent() trong Update()
     private Collider2D _collider2D;
+    private SpriteRenderer _spriteRenderer;
     private Camera _cachedMainCamera;
+    private string _cachedPromptLabel;
     private Action _cachedSolvedCallback;
     private Action _cachedClosedCallback;
 
@@ -79,11 +88,23 @@ public class KeypadInteractable : MonoBehaviour
     private void Awake()
     {
         _collider2D = GetComponent<Collider2D>();
+        _spriteRenderer = GetComponent<SpriteRenderer>();
         _cachedMainCamera = Camera.main;
+        _cachedPromptLabel = ResolvePromptLabel();
+
+        InteractionPromptUI.ApplyPlaceholderVisualAlpha(_spriteRenderer, hidePlaceholderVisual);
 
         // Cache delegate 1 lần duy nhất để truyền vào KeypadUIController.Open() mà không sinh rác GC
         _cachedSolvedCallback = HandleSolved;
         _cachedClosedCallback = HandleClosedWithoutSolving;
+    }
+
+    private void OnValidate()
+    {
+        if (hidePlaceholderVisual)
+        {
+            InteractionPromptUI.ApplyPlaceholderVisualAlpha(GetComponent<SpriteRenderer>(), true);
+        }
     }
 
     private void OnDisable()
@@ -91,6 +112,7 @@ public class KeypadInteractable : MonoBehaviour
         // Chống Phantom Trigger khi tắt RoomNode lúc nhân vật đang đứng trong vùng Trigger
         _isPlayerInRange = false;
         _isProcessingInteraction = false;
+        InteractionPromptUI.HidePrompt(this);
     }
 
     private void Update()
@@ -140,18 +162,56 @@ public class KeypadInteractable : MonoBehaviour
 
     private void OnTriggerEnter2D(Collider2D collision)
     {
-        if (collision.CompareTag("Player"))
+        if (IsPlayerCollider(collision))
         {
             _isPlayerInRange = true;
+            if (!IsPuzzleSolved())
+            {
+                InteractionPromptUI.ShowPrompt(this, transform, _collider2D, _cachedPromptLabel, interactKey);
+            }
+        }
+    }
+
+    private void OnTriggerStay2D(Collider2D collision)
+    {
+        if (!_isPlayerInRange && IsPlayerCollider(collision))
+        {
+            _isPlayerInRange = true;
+            if (!IsPuzzleSolved())
+            {
+                InteractionPromptUI.ShowPrompt(this, transform, _collider2D, _cachedPromptLabel, interactKey);
+            }
         }
     }
 
     private void OnTriggerExit2D(Collider2D collision)
     {
-        if (collision.CompareTag("Player"))
+        if (IsPlayerCollider(collision))
         {
             _isPlayerInRange = false;
+            InteractionPromptUI.HidePrompt(this);
         }
+    }
+
+    private static bool IsPlayerCollider(Collider2D collision)
+    {
+        if (collision == null) return false;
+        return collision.CompareTag("Player") || collision.GetComponent<PlayerController>() != null;
+    }
+
+    private string ResolvePromptLabel()
+    {
+        if (!string.IsNullOrWhiteSpace(customPromptLabel))
+        {
+            return customPromptLabel.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(keypadTitle))
+        {
+            return $"Kiểm tra {keypadTitle.Trim()}";
+        }
+
+        return $"Kiểm tra {gameObject.name}";
     }
 
     /// <summary>Hàm bọc void tiện gán trực tiếp vào UnityEvent trên Inspector nếu cần.</summary>
@@ -262,8 +322,9 @@ public class KeypadInteractable : MonoBehaviour
             return;
         }
 
-        // Bước 1: Khóa cờ cục bộ & ghi nhận đã giải vào GameStateManager (cả bool và puzzleStages)
+        // Bước 1: Khóa cờ cục bộ, ẩn nhãn gợi ý & ghi nhận đã giải vào GameStateManager (cả bool và puzzleStages)
         _isSolvedLocal = true;
+        InteractionPromptUI.HidePrompt(this);
         if (GameStateManager.Instance != null && !string.IsNullOrEmpty(puzzleId))
         {
             GameStateManager.Instance.SetPuzzleState(puzzleId, true);
@@ -305,20 +366,7 @@ public class KeypadInteractable : MonoBehaviour
 
     private bool WasInteractKeyPressed()
     {
-#if ENABLE_INPUT_SYSTEM
-        Keyboard keyboard = Keyboard.current;
-        if (keyboard != null && interactKey == KeyCode.E && keyboard.eKey.wasPressedThisFrame)
-        {
-            return true;
-        }
-#endif
-#if ENABLE_LEGACY_INPUT_MANAGER
-        if (Input.GetKeyDown(interactKey))
-        {
-            return true;
-        }
-#endif
-        return false;
+        return PCInputBindings.WasInteractKeyPressed();
     }
 
     private void HandleClosedWithoutSolving()

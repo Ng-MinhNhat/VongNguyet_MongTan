@@ -14,7 +14,9 @@ public enum GameState
 /// <summary>
 /// Quản lý trạng thái toàn cục của game (trạng thái chơi, câu đố, rẽ nhánh, vật thể đã nhặt, lưu/tải).
 /// Singleton + DontDestroyOnLoad. Kho đồ được quản lý tách biệt bởi InventoryManager.
+/// DefaultExecutionOrder(-50) bảo đảm Start() luôn nạp xong file Save trước RoomTransitionManager và Chapter1Director khi khởi động nguội từ MainMenu.
 /// </summary>
+[DefaultExecutionOrder(-50)]
 public class GameStateManager : MonoBehaviour
 {
     public static GameStateManager Instance { get; private set; }
@@ -23,6 +25,29 @@ public class GameStateManager : MonoBehaviour
     private const string DefaultChapterId = "Ch1";
     private const string DefaultChapterLabel = "Chương 1: Mộng Tàn";
     private const string SaveFileName = "vongnguyet_save.json";
+
+    // Các hằng số bảo vệ mốc checkpoint trước điểm rẽ nhánh Sáng Ngày 6 (chống ghi đè Phòng bệnh viện / Ending)
+    public const string HospitalRoomId = "Ch1_PhongBenhVien";
+    public const string Day6CheckpointRoomId = "Ch1_BoSuoi";
+    private const string FlagMainBiNgat = "Main_Bi_Ngat";
+    private const string FlagBranchReality = "Ch1_Branch_Reality";
+    private const string FlagBranchDream = "Ch1_Branch_Dream";
+    private const string FlagThucTinhBenhVien = "Thuc_Tinh_Benh_Vien";
+    private const string FlagHoanThanhGame = "Hoan_Thanh_Game";
+    private const string FlagKichHoatCredit = "Kich_Hoat_Credit";
+
+    private static readonly string[] EndingPostBranchFlags =
+    {
+        FlagBranchReality,
+        FlagBranchDream,
+        FlagThucTinhBenhVien,
+        FlagHoanThanhGame,
+        FlagKichHoatCredit,
+        "_Ch1_BadEnding_Retry",
+        "_Ch1_BadEnding_MainMenu",
+        "Nhanh_A_Bo_Mac_Co_Be",
+        "Nhanh_B_Giup_Do_Co_Be"
+    };
 
     [Header("Cấu hình Lưu / Tải")]
     [Tooltip("Nếu bật, tự động tải file Save cục bộ trong Start() (sau khi InventoryManager.Awake đã chạy xong).")]
@@ -35,6 +60,10 @@ public class GameStateManager : MonoBehaviour
     public event Action<GameState> OnGameStateChanged;
     public event Action<string> OnPuzzleStateTriggered;
     public event Action<string, string> OnPuzzleStateChanged;
+    /// <summary>Phát mỗi khi cờ câu đố dạng bool thay đổi (VD: DaSuaCauChi, Nhan_Chia_Khoa_Kho) để UI/Lighting/Pickup tự cập nhật 0-GC.</summary>
+    public event Action<string, bool> OnBoolPuzzleStateChanged;
+    /// <summary>Phát ngay sau khi LoadLocalGame() nạp xong file Save để các hệ thống (Chapter1Director, Escort, NPC) đồng bộ trạng thái.</summary>
+    public event Action OnSaveLoaded;
 
     private GameSaveData currentSaveData = new GameSaveData();
 
@@ -68,6 +97,54 @@ public class GameStateManager : MonoBehaviour
     public static bool HasSaveFile()
     {
         return File.Exists(GetSaveFilePath());
+    }
+
+    /// <summary>
+    /// Kiểm tra file Save cục bộ đã hoàn thành True Ending hay chưa (không cần GameStateManager.Instance).
+    /// Tương thích cả file Save cũ bản Beta bị kẹt ở Phòng bệnh viện / nhánh Open Ending.
+    /// </summary>
+    public static bool HasCompletedTrueEndingInSaveFile()
+    {
+        try
+        {
+            string savePath = GetSaveFilePath();
+            if (!File.Exists(savePath))
+            {
+                return false;
+            }
+
+            string json = File.ReadAllText(savePath);
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return false;
+            }
+
+            GameSaveData loaded = JsonUtility.FromJson<GameSaveData>(json);
+            if (loaded == null)
+            {
+                return false;
+            }
+
+            if (loaded.hasCompletedTrueEnding)
+            {
+                return true;
+            }
+
+            // Nhận diện file Save cũ từ bản Beta đã đi hết True/Open Ending nhưng chưa có trường hasCompletedTrueEnding
+            bool hasDreamBranch = HasBoolFlagInSaveData(loaded, FlagBranchDream);
+            bool hasRealityBranch = HasBoolFlagInSaveData(loaded, FlagBranchReality);
+            bool hasCompletedFlags = HasBoolFlagInSaveData(loaded, FlagKichHoatCredit)
+                                     || HasBoolFlagInSaveData(loaded, FlagHoanThanhGame)
+                                     || string.Equals(loaded.currentRoomId, HospitalRoomId, StringComparison.OrdinalIgnoreCase);
+
+            return (hasDreamBranch && hasCompletedFlags)
+                   || (HasBoolFlagInSaveData(loaded, FlagKichHoatCredit) && !hasRealityBranch);
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"[GameStateManager] Không thể đọc trạng thái hasCompletedTrueEnding từ file Save: {e.Message}");
+            return false;
+        }
     }
 
     /// <summary>Xóa file Save cục bộ an toàn từ MainMenu mà không cần khởi tạo GameStateManager.</summary>
@@ -207,6 +284,13 @@ public class GameStateManager : MonoBehaviour
     private void HandleRoomChanged(string roomId, string spawnPointId)
     {
         EnsureSaveDataIntegrity(currentSaveData);
+
+        // Chặn tuyệt đối ghi đè phòng hiện tại và Auto-Save khi đang ở Phòng bệnh viện hoặc trong chuỗi Ending
+        if (IsHospitalRoom(roomId) || IsInEndingOrHospitalState())
+        {
+            return;
+        }
+
         currentSaveData.currentRoomId = roomId ?? string.Empty;
         currentSaveData.currentSpawnPointId = spawnPointId ?? string.Empty;
 
@@ -255,12 +339,17 @@ public class GameStateManager : MonoBehaviour
             PuzzleState p = currentSaveData.puzzleStates[i];
             if (p != null && p.puzzleID == puzzleID)
             {
-                p.state = state;
+                if (p.state != state)
+                {
+                    p.state = state;
+                    OnBoolPuzzleStateChanged?.Invoke(puzzleID, state);
+                }
                 return;
             }
         }
 
         currentSaveData.puzzleStates.Add(new PuzzleState(puzzleID, state));
+        OnBoolPuzzleStateChanged?.Invoke(puzzleID, state);
     }
 
     public bool GetPuzzleState(string puzzleID)
@@ -276,6 +365,57 @@ public class GameStateManager : MonoBehaviour
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Xóa hoàn toàn một cờ cốt truyện / câu đố khỏi dữ liệu hiện tại (cả dạng bool lẫn dạng chuỗi đa giai đoạn).
+    /// Dùng khi quay lại mốc phân nhánh (VD: Bad Ending -> chọn lại ở Sáng Ngày 6) để tránh dính cờ nhánh cũ.
+    /// </summary>
+    public bool RemoveFlag(string flagName)
+    {
+        if (string.IsNullOrEmpty(flagName)) return false;
+
+        bool removed = false;
+        bool wasBoolTrue = false;
+
+        if (currentSaveData != null && currentSaveData.puzzleStates != null)
+        {
+            for (int i = currentSaveData.puzzleStates.Count - 1; i >= 0; i--)
+            {
+                PuzzleState p = currentSaveData.puzzleStates[i];
+                if (p != null && string.Equals(p.puzzleID, flagName, StringComparison.Ordinal))
+                {
+                    if (p.state) wasBoolTrue = true;
+                    currentSaveData.puzzleStates.RemoveAt(i);
+                    removed = true;
+                }
+            }
+        }
+
+        if (_puzzleStages.Remove(flagName))
+        {
+            removed = true;
+        }
+
+        if (currentSaveData != null && currentSaveData.puzzleStages != null)
+        {
+            for (int i = currentSaveData.puzzleStages.Count - 1; i >= 0; i--)
+            {
+                PuzzleStageEntry e = currentSaveData.puzzleStages[i];
+                if (e != null && string.Equals(e.puzzleId, flagName, StringComparison.Ordinal))
+                {
+                    currentSaveData.puzzleStages.RemoveAt(i);
+                    removed = true;
+                }
+            }
+        }
+
+        if (wasBoolTrue)
+        {
+            OnBoolPuzzleStateChanged?.Invoke(flagName, false);
+        }
+
+        return removed;
     }
 
     // ================= CÂU ĐỐ ĐA TRẠNG THÁI & VẬT THỂ ĐÃ NHẶT =================
@@ -327,9 +467,76 @@ public class GameStateManager : MonoBehaviour
 
     public void SaveGameProgress()
     {
+        // Chặn Auto-Save / lưu thủ công ghi đè checkpoint khi đang ở Phòng bệnh viện hoặc đang trong chuỗi cắt cảnh Ending
+        if (IsInEndingOrHospitalState())
+        {
+            Debug.Log("[GameStateManager] Bỏ qua SaveGameProgress() trong cảnh Phòng bệnh viện / Ending để bảo vệ mốc checkpoint trước điểm rẽ nhánh.");
+            return;
+        }
+
+        SaveGameProgressInternal(overrideRoomId: null, overrideSpawnPointId: null, allowEndingContext: false);
+    }
+
+    /// <summary>
+    /// Lưu tiến độ với mã phòng / điểm spawn chỉ định tường minh mà không cần đổi phòng hiển thị trên màn hình
+    /// (VD: bảo toàn checkpoint Ch1_BoSuoi khi thoát từ màn đen Bad Ending sang CreditsScene).
+    /// </summary>
+    public void SaveGameProgressWithRoomOverride(string overrideRoomId, string overrideSpawnPointId = "")
+    {
+        string safeRoomId = IsHospitalRoom(overrideRoomId) ? Day6CheckpointRoomId : overrideRoomId;
+        SaveGameProgressInternal(safeRoomId, overrideSpawnPointId ?? string.Empty, allowEndingContext: true);
+    }
+
+    /// <summary>
+    /// Gọi khi hoàn thành True/Open Ending (trước khi chuyển sang CreditsScene):
+    /// Chỉ cập nhật hasCompletedTrueEnding = true và bảo toàn sạch mốc checkpoint ngay trước điểm rẽ nhánh
+    /// (giữ nguyên kho đồ, xóa sạch các cờ Ending/Phòng bệnh viện, tuyệt đối không ghi đè phòng sang Ch1_PhongBenhVien).
+    /// </summary>
+    public void SaveTrueEndingCompletionPreservingCheckpoint(string checkpointRoomId = Day6CheckpointRoomId)
+    {
+        EnsureSaveDataIntegrity(currentSaveData);
+
+        currentSaveData.hasCompletedTrueEnding = true;
+        SetPuzzleState(FlagMainBiNgat, true);
+
+        // Xóa toàn bộ cờ hậu rẽ nhánh / Bệnh viện / Ending khỏi Save để lần Continue sau quay đúng về điểm rẽ nhánh
+        for (int i = 0; i < EndingPostBranchFlags.Length; i++)
+        {
+            RemoveFlag(EndingPostBranchFlags[i]);
+        }
+
+        string safeCheckpointRoom = string.IsNullOrWhiteSpace(checkpointRoomId) || IsHospitalRoom(checkpointRoomId)
+            ? Day6CheckpointRoomId
+            : checkpointRoomId.Trim();
+
+        SaveGameProgressInternal(safeCheckpointRoom, string.Empty, allowEndingContext: true);
+    }
+
+    /// <summary>Kiểm tra nhanh hiện tại có đang đứng trong Phòng bệnh viện hoặc mang cờ hậu rẽ nhánh/Ending hay không.</summary>
+    public bool IsInEndingOrHospitalState()
+    {
+        if (RoomTransitionManager.Instance != null && IsHospitalRoom(RoomTransitionManager.Instance.CurrentRoomId))
+        {
+            return true;
+        }
+
+        return GetPuzzleState(FlagBranchReality)
+               || GetPuzzleState(FlagBranchDream)
+               || GetPuzzleState(FlagThucTinhBenhVien)
+               || GetPuzzleState(FlagHoanThanhGame)
+               || GetPuzzleState(FlagKichHoatCredit);
+    }
+
+    private void SaveGameProgressInternal(string overrideRoomId, string overrideSpawnPointId, bool allowEndingContext)
+    {
         try
         {
             EnsureSaveDataIntegrity(currentSaveData);
+
+            if (!allowEndingContext && IsInEndingOrHospitalState())
+            {
+                return;
+            }
 
             // Đọc saveVersion cao nhất giữa RAM và file hiện có trên đĩa rồi tăng 1 để so sánh xung đột Cloud Save
             int existingDiskVersion = ReadExistingSaveVersionFromDisk();
@@ -345,11 +552,23 @@ public class GameStateManager : MonoBehaviour
                 : currentSaveData.chapterId;
             currentSaveData.currentScene = SceneManager.GetActiveScene().name;
 
-            // Đồng bộ mã phòng & điểm spawn hiện tại từ RoomTransitionManager trước khi ghi JSON
-            if (RoomTransitionManager.Instance != null && !string.IsNullOrEmpty(RoomTransitionManager.Instance.CurrentRoomId))
+            // Ưu tiên phòng checkpoint chỉ định tường minh; tuyệt đối không ghi phòng Phòng bệnh viện vào Save
+            if (!string.IsNullOrWhiteSpace(overrideRoomId) && !IsHospitalRoom(overrideRoomId))
+            {
+                currentSaveData.currentRoomId = overrideRoomId.Trim();
+                currentSaveData.currentSpawnPointId = overrideSpawnPointId ?? string.Empty;
+            }
+            else if (RoomTransitionManager.Instance != null
+                     && !string.IsNullOrEmpty(RoomTransitionManager.Instance.CurrentRoomId)
+                     && !IsHospitalRoom(RoomTransitionManager.Instance.CurrentRoomId))
             {
                 currentSaveData.currentRoomId = RoomTransitionManager.Instance.CurrentRoomId;
                 currentSaveData.currentSpawnPointId = RoomTransitionManager.Instance.CurrentSpawnPointId ?? string.Empty;
+            }
+            else if (IsHospitalRoom(currentSaveData.currentRoomId))
+            {
+                currentSaveData.currentRoomId = Day6CheckpointRoomId;
+                currentSaveData.currentSpawnPointId = string.Empty;
             }
 
             // Đồng bộ kho đồ từ InventoryManager (bản sao độc lập)
@@ -436,6 +655,18 @@ public class GameStateManager : MonoBehaviour
 
             // Chống null cho mọi danh sách để tương thích ngược với file Save phiên bản cũ
             EnsureSaveDataIntegrity(loaded);
+
+            // Cứu file Save cũ bị kẹt ở Phòng bệnh viện hoặc trạng thái Ending không hợp lệ -> chuyển hướng an toàn về mốc trước điểm rẽ nhánh
+            bool rescuedLegacyStuckSave = SanitizeStuckEndingSaveData(loaded);
+
+            // Tương thích ngược file Save cũ đã có tiến độ chơi (bấm Tiếp tục / quay lại rẽ nhánh không bao giờ phát lại Prologue)
+            if (!loaded.hasPlayedPrologue
+                && (loaded.hasCompletedTrueEnding
+                    || HasAnyStoryProgressInSaveData(loaded)))
+            {
+                loaded.hasPlayedPrologue = true;
+            }
+
             currentSaveData = loaded;
 
             if (!string.IsNullOrEmpty(loadedPlayerName))
@@ -484,6 +715,15 @@ public class GameStateManager : MonoBehaviour
                     currentSaveData.currentSpawnPointId
                 );
             }
+
+            // Ghi đè lại bản Save sạch đã giải cứu xuống đĩa để lần tải sau luôn sạch sẽ
+            if (rescuedLegacyStuckSave)
+            {
+                WriteCurrentSaveDataToDiskAtomic();
+            }
+
+            // Thông báo đồng bộ trạng thái hậu nạp Save (dẫn đường Vân Nguyệt, ẩn/hiện NPC bản tĩnh...)
+            OnSaveLoaded?.Invoke();
         }
         catch (Exception e)
         {
@@ -598,9 +838,13 @@ public class GameStateManager : MonoBehaviour
                 case Chapter1Stage.Night1_CauChi_Gameplay:
                     return "Chương 1 - Đêm đầu tiên";
                 case Chapter1Stage.Day2_3_KhamPha_Gameplay:
-                    return "Chương 1 - Ngày 2";
+                    return GetPuzzleState(Chapter1Director.FlagBatDauNgay3)
+                        ? "Chương 1 - Ngày 3: Cô lập"
+                        : "Chương 1 - Ngày 2";
                 case Chapter1Stage.Day4_PhongYTe_Gameplay:
                     return "Chương 1 - Ngày 4";
+                case Chapter1Stage.Day5_SoTan_Gameplay:
+                    return "Chương 1 - Ngày 5: Chuẩn bị sơ tán";
                 case Chapter1Stage.Day5_LuQuet:
                     return "Chương 1 - Đêm ngày 5";
                 case Chapter1Stage.Day6_KetCuc:
@@ -616,6 +860,188 @@ public class GameStateManager : MonoBehaviour
         return string.IsNullOrWhiteSpace(currentSaveData.chapterLabel)
             ? DefaultChapterLabel
             : currentSaveData.chapterLabel;
+    }
+
+    private static bool IsHospitalRoom(string roomId)
+    {
+        return !string.IsNullOrWhiteSpace(roomId)
+               && string.Equals(roomId.Trim(), HospitalRoomId, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool HasAnyStoryProgressInSaveData(GameSaveData data)
+    {
+        if (data == null)
+        {
+            return false;
+        }
+
+        if (data.puzzleStates != null)
+        {
+            for (int i = 0; i < data.puzzleStates.Count; i++)
+            {
+                if (data.puzzleStates[i] != null && data.puzzleStates[i].state)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return !string.IsNullOrWhiteSpace(data.currentRoomId);
+    }
+
+    private static bool HasBoolFlagInSaveData(GameSaveData data, string flagId)
+    {
+        if (data == null || data.puzzleStates == null || string.IsNullOrEmpty(flagId))
+        {
+            return false;
+        }
+
+        for (int i = 0; i < data.puzzleStates.Count; i++)
+        {
+            PuzzleState p = data.puzzleStates[i];
+            if (p != null && p.state && string.Equals(p.puzzleID, flagId, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void SetBoolFlagInSaveData(GameSaveData data, string flagId, bool value)
+    {
+        if (data == null || data.puzzleStates == null || string.IsNullOrEmpty(flagId))
+        {
+            return;
+        }
+
+        for (int i = 0; i < data.puzzleStates.Count; i++)
+        {
+            PuzzleState p = data.puzzleStates[i];
+            if (p != null && string.Equals(p.puzzleID, flagId, StringComparison.Ordinal))
+            {
+                p.state = value;
+                return;
+            }
+        }
+
+        data.puzzleStates.Add(new PuzzleState(flagId, value));
+    }
+
+    private static void RemoveFlagFromSaveData(GameSaveData data, string flagId)
+    {
+        if (data == null || string.IsNullOrEmpty(flagId))
+        {
+            return;
+        }
+
+        if (data.puzzleStates != null)
+        {
+            for (int i = data.puzzleStates.Count - 1; i >= 0; i--)
+            {
+                PuzzleState p = data.puzzleStates[i];
+                if (p != null && string.Equals(p.puzzleID, flagId, StringComparison.Ordinal))
+                {
+                    data.puzzleStates.RemoveAt(i);
+                }
+            }
+        }
+
+        if (data.puzzleStages != null)
+        {
+            for (int i = data.puzzleStages.Count - 1; i >= 0; i--)
+            {
+                PuzzleStageEntry e = data.puzzleStages[i];
+                if (e != null && string.Equals(e.puzzleId, flagId, StringComparison.Ordinal))
+                {
+                    data.puzzleStages.RemoveAt(i);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Phát hiện và giải cứu file Save bản cũ đã lỡ lưu vào Phòng bệnh viện hoặc trạng thái Ending/Completed:
+    /// tự động đánh dấu hasCompletedTrueEnding (nếu thuộc nhánh True/Open Ending), xóa sạch cờ Ending/Bệnh viện
+    /// và chuyển hướng về mốc ngay trước điểm rẽ nhánh Sáng Ngày 6 (giữ nguyên kho đồ & tiến độ trước đó).
+    /// </summary>
+    private static bool SanitizeStuckEndingSaveData(GameSaveData data)
+    {
+        if (data == null)
+        {
+            return false;
+        }
+
+        bool isHospitalRoom = IsHospitalRoom(data.currentRoomId);
+        bool hasBranchReality = HasBoolFlagInSaveData(data, FlagBranchReality);
+        bool hasBranchDream = HasBoolFlagInSaveData(data, FlagBranchDream);
+        bool hasHospitalFlag = HasBoolFlagInSaveData(data, FlagThucTinhBenhVien);
+        bool hasCompletedFlag = HasBoolFlagInSaveData(data, FlagHoanThanhGame);
+        bool hasCreditFlag = HasBoolFlagInSaveData(data, FlagKichHoatCredit);
+
+        bool isInvalidEndingSave = isHospitalRoom
+                                   || hasBranchReality
+                                   || hasBranchDream
+                                   || hasHospitalFlag
+                                   || hasCompletedFlag
+                                   || hasCreditFlag;
+
+        if (!isInvalidEndingSave)
+        {
+            return false;
+        }
+
+        // Nếu là dữ liệu True/Open Ending từ bản build cũ -> tự động ghi nhận hasCompletedTrueEnding = true
+        if (hasBranchDream || (hasCreditFlag && !hasBranchReality))
+        {
+            data.hasCompletedTrueEnding = true;
+        }
+
+        // Đảm bảo mốc trước điểm rẽ nhánh Sáng Ngày 6 luôn hợp lệ (giữ nguyên kho đồ & cờ Ngày 1–5)
+        SetBoolFlagInSaveData(data, FlagMainBiNgat, true);
+
+        for (int i = 0; i < EndingPostBranchFlags.Length; i++)
+        {
+            RemoveFlagFromSaveData(data, EndingPostBranchFlags[i]);
+        }
+
+        data.currentRoomId = Day6CheckpointRoomId;
+        data.currentSpawnPointId = string.Empty;
+        data.chapterLabel = "Chương 1 - Sáng ngày 6";
+
+        Debug.Log(
+            $"[GameStateManager] Phát hiện file Save cũ bị kẹt ở Phòng bệnh viện / Ending -> " +
+            $"đã tự động chuyển hướng an toàn về checkpoint '{Day6CheckpointRoomId}' (hasCompletedTrueEnding={data.hasCompletedTrueEnding}).");
+        return true;
+    }
+
+    private void WriteCurrentSaveDataToDiskAtomic()
+    {
+        try
+        {
+            string directory = Path.GetDirectoryName(SavePath);
+            if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            string json = JsonUtility.ToJson(currentSaveData, true);
+            File.WriteAllText(TempSavePath, json);
+
+            if (File.Exists(SavePath))
+            {
+                File.Replace(TempSavePath, SavePath, null);
+            }
+            else
+            {
+                File.Move(TempSavePath, SavePath);
+            }
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"[GameStateManager] Không thể ghi lại bản Save đã khôi phục: {e.Message}");
+            TryDeleteTempFile();
+        }
     }
 
     private void TryDeleteTempFile()

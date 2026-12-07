@@ -22,7 +22,8 @@ public class FuseBoxUIController : MonoBehaviour
     private static readonly string[] SwitchOffLabels = { "I\nTẮT", "II\nTẮT", "III\nTẮT", "IV\nTẮT" };
 
     private const string DefaultHintMessage = "Mạch chính yêu cầu: I [BẬT] - II [TẮT] - III [BẬT] - IV [BẬT]";
-    private const string PromptStatusMessage = "Gạt các cần cầu chì cho khớp sơ đồ mạch.";
+    private const string PromptStatusWithHintMessage = "Gạt các cần cầu chì cho khớp sơ đồ mạch.";
+    private const string PromptStatusNoHintMessage = "Thử gạt các cần cầu chì để khôi phục nguồn điện.";
     private const string SolvedStatusMessage = "Đã khôi phục nguồn điện biệt thự!";
 
     // Singleton gọn nhẹ theo vòng đời Scene hiện tại (KHÔNG dùng DontDestroyOnLoad)
@@ -63,6 +64,16 @@ public class FuseBoxUIController : MonoBehaviour
     [Tooltip("Mảng 4 nhãn chữ hiển thị trên từng cần gạt.")]
     [SerializeField] private TMP_Text[] switchLabels = new TMP_Text[4];
 
+    [Header("Đồ họa công tắc cầu dao (Sprite - có fallback đổi màu)")]
+    [Tooltip("Sprite công tắc cầu dao trạng thái BẬT (cần gạt lên, đèn báo sáng mờ). Để trống sẽ tự fallback về đổi màu đèn báo.")]
+    [SerializeField] private Sprite breakerOnSprite;
+
+    [Tooltip("Sprite công tắc cầu dao trạng thái TẮT (cần gạt xuống, đèn tối). Để trống sẽ tự fallback về đổi màu đèn báo.")]
+    [SerializeField] private Sprite breakerOffSprite;
+
+    [Tooltip("Mảng 4 Image thân nút gạt cầu dao. Để trống sẽ tự cache 1 lần duy nhất từ switchButtons trong Awake().")]
+    [SerializeField] private Image[] switchBodyImages = new Image[4];
+
     [Header("Nút đóng")]
     [Tooltip("Nút Đóng bảng mini-game.")]
     [SerializeField] private Button closeButton;
@@ -71,6 +82,9 @@ public class FuseBoxUIController : MonoBehaviour
     [SerializeField] private Button backdropCloseButton;
 
     [Header("Cấu hình đáp án & Phản hồi")]
+    [Tooltip("Bật (true) để hiện dòng gợi ý đáp án sơ đồ mạch; tắt (false - mặc định) để người chơi tự mò cần gạt.")]
+    [SerializeField] private bool showSolutionHint = false;
+
     [Tooltip("Tổ hợp Bật/Tắt chính xác của 4 cầu chì (mặc định: I BẬT, II TẮT, III BẬT, IV BẬT).")]
     [SerializeField] private bool[] targetPattern = { true, false, true, true };
 
@@ -80,8 +94,8 @@ public class FuseBoxUIController : MonoBehaviour
     [Tooltip("Màu đèn báo khi cầu chì đang TẮT.")]
     [SerializeField] private Color offIndicatorColor = new Color(0.55f, 0.24f, 0.26f, 1f);
 
-    [Tooltip("Màu chữ trạng thái bình thường.")]
-    [SerializeField] private Color normalStatusColor = new Color(0.95f, 0.94f, 0.90f, 1f);
+    [Tooltip("Màu chữ trạng thái bình thường (tông giấy cũ #E8DFC8).")]
+    [SerializeField] private Color normalStatusColor = new Color(0.9098039f, 0.8745098f, 0.78431374f, 1f);
 
     [Tooltip("Màu chữ trạng thái khi giải thành công.")]
     [SerializeField] private Color successStatusColor = new Color(0.35f, 0.92f, 0.52f, 1f);
@@ -94,6 +108,7 @@ public class FuseBoxUIController : MonoBehaviour
     private Coroutine _autoCloseCoroutine;
     private bool _areListenersRegistered;
     private bool _isClosingAfterSolve;
+    private bool _hasDispatchedSolvedEvent; // Đảm bảo OnFuseBoxSolved luôn được gọi đúng 1 lần kể cả khi người chơi bấm Đóng sớm
 
     private void Awake()
     {
@@ -105,7 +120,14 @@ public class FuseBoxUIController : MonoBehaviour
         }
 
         Instance = this;
+        CacheSwitchBodyImagesOnce();
         RegisterButtonListeners();
+
+        // Ẩn/hiện dòng gợi ý đáp án theo showSolutionHint ngay từ Awake (giữ nguyên tham chiếu tránh NullReferenceException)
+        if (hintText != null)
+        {
+            hintText.gameObject.SetActive(showSolutionHint);
+        }
 
         IsOpen = false;
         SetGameObjectActiveSafe(panelRoot, false);
@@ -115,6 +137,7 @@ public class FuseBoxUIController : MonoBehaviour
     {
         StopAutoCloseCoroutine();
         _isClosingAfterSolve = false;
+        _hasDispatchedSolvedEvent = false;
         IsOpen = false;
         SetGameObjectActiveSafe(panelRoot, false);
     }
@@ -166,15 +189,22 @@ public class FuseBoxUIController : MonoBehaviour
 
         StopAutoCloseCoroutine();
         _isClosingAfterSolve = false;
+        _hasDispatchedSolvedEvent = false;
 
         // Kiểm tra cả cờ mới DaSuaCauChi lẫn cờ cũ Da_Noi_Cau_Chi để tương thích 100% file Save cũ và không bắt sửa lại cầu chì
         IsSolved = GameStateManager.Instance != null
                    && (GameStateManager.Instance.GetPuzzleState(SolvedFlagId)
                        || GameStateManager.Instance.GetPuzzleState(Chapter1Director.FlagDaSuaCauChi));
 
-        if (hintText != null && string.IsNullOrEmpty(hintText.text))
+        // Đồng bộ hiển thị dòng gợi ý đáp án theo showSolutionHint mỗi lần mở bảng
+        if (hintText != null)
         {
-            hintText.text = DefaultHintMessage;
+            if (showSolutionHint && string.IsNullOrEmpty(hintText.text))
+            {
+                hintText.text = DefaultHintMessage;
+            }
+
+            hintText.gameObject.SetActive(showSolutionHint);
         }
 
         for (int i = 0; i < _currentStates.Length; i++)
@@ -188,7 +218,9 @@ public class FuseBoxUIController : MonoBehaviour
 
         if (statusText != null)
         {
-            statusText.text = IsSolved ? SolvedStatusMessage : PromptStatusMessage;
+            // Khi ẩn đáp án (showSolutionHint == false), dùng câu hướng dẫn trung tính khuyến khích người chơi tự thử gạt
+            string promptMessage = showSolutionHint ? PromptStatusWithHintMessage : PromptStatusNoHintMessage;
+            statusText.text = IsSolved ? SolvedStatusMessage : promptMessage;
             statusText.color = IsSolved ? successStatusColor : normalStatusColor;
         }
 
@@ -205,11 +237,19 @@ public class FuseBoxUIController : MonoBehaviour
             return;
         }
 
+        bool shouldDispatchSolvedOnClose = _isClosingAfterSolve && !_hasDispatchedSolvedEvent;
+
         StopAutoCloseCoroutine();
         _isClosingAfterSolve = false;
         IsOpen = false;
         LastClosedFrame = Time.frameCount;
         SetGameObjectActiveSafe(panelRoot, false);
+
+        // Chống mất callback: nếu người chơi bấm Đóng/Esc trong 1 giây chờ sau khi giải đúng, vẫn phát OnFuseBoxSolved đúng 1 lần
+        if (shouldDispatchSolvedOnClose)
+        {
+            DispatchSolvedEventOnce();
+        }
     }
 
     // ================= LOGIC GIẢI ĐỐ CẦU CHÌ =================
@@ -266,6 +306,12 @@ public class FuseBoxUIController : MonoBehaviour
             GameStateManager.Instance.SaveGameProgress();
         }
 
+        // Lập tức bật sáng lại Global Light 2D & tắt đèn pin ngay thời điểm nối xong cầu chì (không phụ thuộc chờ đóng bảng)
+        if (PowerOutageLightingController.Instance != null)
+        {
+            PowerOutageLightingController.Instance.RefreshLightingState(instant: false);
+        }
+
         // Nếu Scene không có Chapter1Director (test độc lập) mới phát SFX_Power_On tại đây;
         // còn trong mạch Chương 1, Chapter1Director.HandleFuseBoxSolved() sẽ phát đồng bộ SFX_Power_On + đổi BGM tránh kêu đúp 2 lần
         if (Chapter1Director.Instance == null && AudioManager.Instance != null)
@@ -307,22 +353,79 @@ public class FuseBoxUIController : MonoBehaviour
         if (completedNormally)
         {
             Close();
-            OnFuseBoxSolved?.Invoke();
+            DispatchSolvedEventOnce();
         }
+    }
+
+    private void DispatchSolvedEventOnce()
+    {
+        if (_hasDispatchedSolvedEvent)
+        {
+            return;
+        }
+
+        _hasDispatchedSolvedEvent = true;
+        OnFuseBoxSolved?.Invoke();
     }
 
     private void UpdateSwitchVisual(int index)
     {
         bool isOn = _currentStates[index];
+        bool hasBreakerSprites = breakerOnSprite != null && breakerOffSprite != null;
 
-        if (switchIndicators != null && index < switchIndicators.Length && switchIndicators[index] != null)
+        // Ưu tiên đổi Sprite cầu dao BẬT/TẮT đã cache sẵn (0-GC); nếu thiếu Sprite sẽ fallback về đèn báo đổi màu cũ
+        if (hasBreakerSprites)
         {
+            if (switchBodyImages != null && index < switchBodyImages.Length && switchBodyImages[index] != null)
+            {
+                Image bodyImg = switchBodyImages[index];
+                bodyImg.sprite = isOn ? breakerOnSprite : breakerOffSprite;
+                bodyImg.color = Color.white;
+                bodyImg.preserveAspect = true;
+            }
+
+            // Ẩn ô đèn hình chữ nhật phẳng cũ vì Sprite cầu dao đã vẽ sẵn đèn báo vintage
+            if (switchIndicators != null && index < switchIndicators.Length && switchIndicators[index] != null)
+            {
+                switchIndicators[index].enabled = false;
+            }
+        }
+        else if (switchIndicators != null && index < switchIndicators.Length && switchIndicators[index] != null)
+        {
+            switchIndicators[index].enabled = true;
             switchIndicators[index].color = isOn ? onIndicatorColor : offIndicatorColor;
         }
 
         if (switchLabels != null && index < switchLabels.Length && switchLabels[index] != null)
         {
             switchLabels[index].text = isOn ? SwitchOnLabels[index] : SwitchOffLabels[index];
+        }
+    }
+
+    /// <summary>Cache sẵn Image thân của 4 nút gạt 1 lần trong Awake() để không gọi GetComponent() khi chạy game.</summary>
+    private void CacheSwitchBodyImagesOnce()
+    {
+        if (switchButtons == null || switchButtons.Length == 0)
+        {
+            return;
+        }
+
+        if (switchBodyImages == null || switchBodyImages.Length < switchButtons.Length)
+        {
+            Image[] resized = new Image[switchButtons.Length];
+            if (switchBodyImages != null)
+            {
+                Array.Copy(switchBodyImages, resized, switchBodyImages.Length);
+            }
+            switchBodyImages = resized;
+        }
+
+        for (int i = 0; i < switchButtons.Length; i++)
+        {
+            if (switchBodyImages[i] == null && switchButtons[i] != null)
+            {
+                switchBodyImages[i] = switchButtons[i].image;
+            }
         }
     }
 

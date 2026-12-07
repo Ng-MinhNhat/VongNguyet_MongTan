@@ -12,7 +12,8 @@ public enum StoryInteractAction
     ReadNewspaperInStorage, // Đọc mẩu báo cũ ở Phòng Kho (yêu cầu nối cầu chì trước)
     ReadOwnerDiary,         // Đọc Nhật ký cô chủ ở Phòng Cô Chủ
     DeliverFeverMedicine,   // Đưa thuốc hạ sốt cho Vân Nguyệt ở Phòng Ngủ
-    SleepInBedroomNight1    // Ngủ tại Giường ngủ Phòng Ngủ để chuyển từ Đêm 1 sang Ngày 2
+    SleepInBedroomNight1,   // Ngủ tại Giường ngủ Phòng Ngủ để chuyển từ Đêm 1 sang Ngày 2
+    EscortVanNguyetBlackout // Nói chuyện với Vân Nguyệt tại Sảnh Chính lúc cúp điện để dẫn cô ấy về Phòng Ngủ
 }
 
 /// <summary>
@@ -43,14 +44,26 @@ public class Chapter1StoryInteractable : MonoBehaviour
 
     [Header("Cài đặt tương tác (PC & Mobile)")]
     [Tooltip("Phím tương tác khi nhân vật đứng trong vùng BoxCollider2D Trigger trên PC.")]
-    [SerializeField] private KeyCode interactKey = KeyCode.E;
+    [SerializeField] private KeyCode interactKey = PCInputBindings.InteractKey;
 
     [Tooltip("Cho phép click chuột (PC) hoặc chạm cảm ứng trực tiếp (Mobile) lên Collider2D của vật thể.")]
     [SerializeField] private bool allowDirectClickOrTouch = true;
 
-    // Cache sẵn Component trong Awake() — tuyệt đối không gọi Find() hay GetComponent() trong Update()
+    [Header("Nhãn gợi ý nổi & Ẩn Placeholder")]
+    [Tooltip("Nội dung hiển thị trên nhãn [E] nổi. Để trống sẽ tự suy ra theo loại hành động cốt truyện.")]
+    [SerializeField] private string customPromptLabel = string.Empty;
+
+    [Tooltip("Bật (true) sau khi đã căn xong vị trí trên tranh để ẩn ô vuông placeholder (alpha = 0) mà vẫn giữ BoxCollider2D và nhãn [E].")]
+    [SerializeField] private bool hidePlaceholderVisual = false;
+
+    [Tooltip("Độ ưu tiên tương tác khi nhiều vùng Trigger chồng lên nhau (mặc định 0; đặt cao hơn cho NPC như Vân Nguyệt = 10 để ưu tiên trước Giường ngủ = 0).")]
+    [SerializeField] private int interactionPriority = 0;
+
+    // Cache sẵn Component & nhãn trong Awake() — tuyệt đối không gọi Find() hay GetComponent() trong Update()
     private Collider2D _collider2D;
+    private SpriteRenderer _spriteRenderer;
     private Camera _cachedMainCamera;
+    private string _cachedPromptLabel;
     private bool _isPlayerInRange;
     private bool _isProcessing;
 
@@ -62,7 +75,19 @@ public class Chapter1StoryInteractable : MonoBehaviour
             _collider2D.isTrigger = true;
         }
 
+        _spriteRenderer = GetComponent<SpriteRenderer>();
         _cachedMainCamera = Camera.main;
+        _cachedPromptLabel = ResolvePromptLabel();
+
+        InteractionPromptUI.ApplyPlaceholderVisualAlpha(_spriteRenderer, hidePlaceholderVisual);
+    }
+
+    private void OnValidate()
+    {
+        if (hidePlaceholderVisual)
+        {
+            InteractionPromptUI.ApplyPlaceholderVisualAlpha(GetComponent<SpriteRenderer>(), true);
+        }
     }
 
     private void OnEnable()
@@ -82,14 +107,18 @@ public class Chapter1StoryInteractable : MonoBehaviour
         // Chống Phantom Trigger khi RoomNode tắt phòng lúc nhân vật còn đứng trong Trigger
         _isPlayerInRange = false;
         _isProcessing = false;
+        InteractionPromptUI.HidePrompt(this);
     }
 
     private void Update()
     {
-        // 1. Tương tác bằng phím PC (E) khi đứng trong vùng Trigger (không bị vị trí con trỏ chuột trên HUD chặn)
+        // 1. Tương tác bằng phím PC (E) khi đứng trong vùng Trigger — chỉ kích hoạt nếu đây là mục tiêu ưu tiên cao nhất
         if (_isPlayerInRange && WasInteractKeyPressed())
         {
-            TryInteract();
+            if (InteractionPromptUI.IsBestInteractTarget(this))
+            {
+                TryInteract();
+            }
             return;
         }
 
@@ -132,14 +161,16 @@ public class Chapter1StoryInteractable : MonoBehaviour
         if (IsPlayerCollider(collision))
         {
             _isPlayerInRange = true;
+            InteractionPromptUI.ShowPrompt(this, transform, _collider2D, _cachedPromptLabel, interactKey, GetEffectiveInteractionPriority());
         }
     }
 
     private void OnTriggerStay2D(Collider2D collision)
     {
-        if (!_isPlayerInRange && IsPlayerCollider(collision))
+        if (IsPlayerCollider(collision))
         {
             _isPlayerInRange = true;
+            InteractionPromptUI.ShowPrompt(this, transform, _collider2D, _cachedPromptLabel, interactKey, GetEffectiveInteractionPriority());
         }
     }
 
@@ -148,6 +179,40 @@ public class Chapter1StoryInteractable : MonoBehaviour
         if (IsPlayerCollider(collision))
         {
             _isPlayerInRange = false;
+            InteractionPromptUI.HidePrompt(this);
+        }
+    }
+
+    private int GetEffectiveInteractionPriority()
+    {
+        // Chống Softlock Giường ngủ: chỉ ưu tiên cao hơn cho Vân Nguyệt (DeliverFeverMedicine) khi thực sự đang ở sự kiện sốt Ngày 4;
+        // ở các ngày bình thường (chưa sốt hoặc đã hạ sốt), nhường quyền ưu tiên nếu Trigger có giao với Giường ngủ
+        if (storyAction == StoryInteractAction.DeliverFeverMedicine)
+        {
+            bool isFeverActive = GameStateManager.Instance != null
+                                 && GameStateManager.Instance.GetPuzzleState(FlagBatDauTimThuoc)
+                                 && !GameStateManager.Instance.GetPuzzleState(FlagVuotQuaNgay4);
+            return isFeverActive ? Mathf.Max(interactionPriority, 10) : Mathf.Min(interactionPriority, -1);
+        }
+
+        return interactionPriority;
+    }
+
+    private string ResolvePromptLabel()
+    {
+        if (!string.IsNullOrWhiteSpace(customPromptLabel))
+        {
+            return customPromptLabel.Trim();
+        }
+
+        switch (storyAction)
+        {
+            case StoryInteractAction.ReadNewspaperInStorage: return "Đọc Mẩu báo cũ";
+            case StoryInteractAction.ReadOwnerDiary:         return "Đọc Nhật ký cô chủ";
+            case StoryInteractAction.DeliverFeverMedicine:    return "Trò chuyện với Vân Nguyệt";
+            case StoryInteractAction.SleepInBedroomNight1:    return "Nghỉ ngơi tại giường";
+            case StoryInteractAction.EscortVanNguyetBlackout: return "Trò chuyện với Vân Nguyệt";
+            default:                                          return $"Kiểm tra {gameObject.name}";
         }
     }
 
@@ -182,6 +247,9 @@ public class Chapter1StoryInteractable : MonoBehaviour
                 case StoryInteractAction.SleepInBedroomNight1:
                     return ExecuteSleepInBedroomNight1();
 
+                case StoryInteractAction.EscortVanNguyetBlackout:
+                    return ExecuteEscortVanNguyetBlackout();
+
                 default:
                     return false;
             }
@@ -196,6 +264,13 @@ public class Chapter1StoryInteractable : MonoBehaviour
 
     private bool ExecuteReadNewspaperInStorage()
     {
+        // Chống nhặt/đọc lặp nếu mẩu báo đã thu thập trước đó
+        if (IsAlreadyCollected())
+        {
+            HideIfAlreadyCollected();
+            return false;
+        }
+
         // Chống Sequence Break ở Phòng Kho: bắt buộc đã nối xong hộp cầu chì (DaSuaCauChi hoặc cờ cũ Da_Noi_Cau_Chi)
         bool hasPower = GameStateManager.Instance != null
                         && (GameStateManager.Instance.GetPuzzleState(FlagDaNoiCauChi)
@@ -208,6 +283,9 @@ public class Chapter1StoryInteractable : MonoBehaviour
         }
 
         PlaySfxSafe(AudioKeys.SFX_Paper_Rustle);
+
+        // Một nguồn chân lý duy nhất tại Room_PhongKho: vừa thêm vật phẩm Ch1_MauBao_ChayXem vào Túi đồ (1 lần, chống trùng)
+        // vừa kích hoạt hội thoại cốt truyện Đêm 1
         GrantClueItemOnce(NewspaperItemId);
 
         if (Chapter1Director.Instance != null)
@@ -319,6 +397,18 @@ public class Chapter1StoryInteractable : MonoBehaviour
         return true;
     }
 
+    private bool ExecuteEscortVanNguyetBlackout()
+    {
+        if (Chapter1Director.Instance == null)
+        {
+            Debug.LogWarning("[Chapter1StoryInteractable] Thiếu Chapter1Director.Instance để kích hoạt dẫn đường Vân Nguyệt.");
+            return false;
+        }
+
+        // Chỉ kích hoạt thoại đề nghị dẫn về Phòng Ngủ khi đang cúp điện và chưa dẫn Vân Nguyệt
+        return Chapter1Director.Instance.StartVanNguyetEscortOfferDialogue();
+    }
+
     // ================= TIỆN ÍCH CHUNG =================
 
     /// <summary>
@@ -327,18 +417,16 @@ public class Chapter1StoryInteractable : MonoBehaviour
     /// </summary>
     private bool IsAlreadyCollected()
     {
-        if (GameStateManager.Instance == null)
-        {
-            return false;
-        }
-
         switch (storyAction)
         {
             case StoryInteractAction.ReadNewspaperInStorage:
-                return GameStateManager.Instance.GetPuzzleState(FlagDaDocBaiBaoCu);
+                // Kiểm tra đồng thời cờ cốt truyện & Túi đồ để chống hồi sinh và chống nhặt trùng
+                return (GameStateManager.Instance != null && GameStateManager.Instance.GetPuzzleState(FlagDaDocBaiBaoCu))
+                       || HasItemInInventory(ResolveRewardItemId(NewspaperItemId));
 
             case StoryInteractAction.ReadOwnerDiary:
-                return GameStateManager.Instance.GetPuzzleState(FlagDaDocNhatKyCoChu);
+                return (GameStateManager.Instance != null && GameStateManager.Instance.GetPuzzleState(FlagDaDocNhatKyCoChu))
+                       || HasItemInInventory(ResolveRewardItemId(OwnerDiaryItemId));
 
             case StoryInteractAction.DeliverFeverMedicine:
             case StoryInteractAction.SleepInBedroomNight1:
@@ -356,6 +444,20 @@ public class Chapter1StoryInteractable : MonoBehaviour
         }
     }
 
+    private string ResolveRewardItemId(string fallbackItemId)
+    {
+        return rewardItem != null && !string.IsNullOrEmpty(rewardItem.itemId)
+            ? rewardItem.itemId
+            : fallbackItemId;
+    }
+
+    private static bool HasItemInInventory(string itemId)
+    {
+        return InventoryManager.Instance != null
+               && !string.IsNullOrEmpty(itemId)
+               && InventoryManager.Instance.HasItem(itemId);
+    }
+
     private void GrantClueItemOnce(string fallbackItemId)
     {
         if (InventoryManager.Instance == null)
@@ -363,10 +465,7 @@ public class Chapter1StoryInteractable : MonoBehaviour
             return;
         }
 
-        string targetId = rewardItem != null && !string.IsNullOrEmpty(rewardItem.itemId)
-            ? rewardItem.itemId
-            : fallbackItemId;
-
+        string targetId = ResolveRewardItemId(fallbackItemId);
         if (string.IsNullOrEmpty(targetId) || InventoryManager.Instance.HasItem(targetId))
         {
             return;
@@ -408,25 +507,13 @@ public class Chapter1StoryInteractable : MonoBehaviour
         if (StoryCardUIController.Instance != null && StoryCardUIController.Instance.IsShowing) return true;
         if (FuseBoxUIController.Instance != null && FuseBoxUIController.Instance.IsOpen) return true;
         if (MedicineCabinetUIController.Instance != null && MedicineCabinetUIController.Instance.IsOpen) return true;
+        if (LightboxClueUIController.Instance != null && LightboxClueUIController.Instance.IsOpen) return true;
         return false;
     }
 
     private bool WasInteractKeyPressed()
     {
-#if ENABLE_INPUT_SYSTEM
-        Keyboard keyboard = Keyboard.current;
-        if (keyboard != null && interactKey == KeyCode.E && keyboard.eKey.wasPressedThisFrame)
-        {
-            return true;
-        }
-#endif
-#if ENABLE_LEGACY_INPUT_MANAGER
-        if (Input.GetKeyDown(interactKey))
-        {
-            return true;
-        }
-#endif
-        return false;
+        return PCInputBindings.WasInteractKeyPressed();
     }
 
     private static bool TryGetPointerDownScreenPosition(out Vector2 screenPosition, out int pointerId)

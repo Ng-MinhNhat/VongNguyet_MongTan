@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::ItemData
   itemId: Ch1_ChiaKhoaKho
   displayName: "Ch\xECa kh\xF3a ph\xF2ng kho"
-  icon: {fileID: 7482667652216324306, guid: 311925a002f4447b3a28927169b83ea6, type: 3}
+  icon: {fileID: 21300000, guid: 4edc5293a9b328d4da96aace79988023, type: 3}
   description: "Ch\xECa kh\xF3a s\u1EAFt m\u1EDF c\u1EEDa ph\xF2ng kho trong bi\u1EC7t
     th\u1EF1."
   category: 0

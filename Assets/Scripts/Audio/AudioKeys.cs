@@ -12,6 +12,8 @@ public static class AudioKeys
     public const string BGM_Mansion_Tension = "BGM_Mansion_Tension";
     public const string BGM_Flood_Panic = "BGM_Flood_Panic";
     public const string BGM_Epilogue = "BGM_Epilogue";
+    public const string BGM_Ending_Bad = "BGM_Ending_Bad";
+    public const string BGM_Ending_Open = "BGM_Ending_Open";
 
     // ================= AMBIENCE (MÔI TRƯỜNG — STEREO SEAMLESS LOOP) =================
 
@@ -19,6 +21,7 @@ public static class AudioKeys
     public const string AMB_Rain_Heavy = "AMB_Rain_Heavy";
     public const string AMB_Mansion_Silent = "AMB_Mansion_Silent";
     public const string AMB_Stream_Morning = "AMB_Stream_Morning";
+    public const string AMB_Hospital_Monitor = "AMB_Hospital_Monitor";
 
     // ================= SFX (HIỆU ỨNG — MONO TỨC THÌ) =================
 
@@ -36,4 +39,7 @@ public static class AudioKeys
     public const string SFX_Medicine_Pick = "SFX_Medicine_Pick";
     public const string SFX_Thunder = "SFX_Thunder";
     public const string SFX_FlashFlood = "SFX_FlashFlood";
+    public const string SFX_Footstep = "SFX_Footstep";
+    public const string SFX_Ending_ChairFall = "SFX_Ending_ChairFall";
+    public const string SFX_DialogueBlip = "SFX_DialogueBlip";
 }

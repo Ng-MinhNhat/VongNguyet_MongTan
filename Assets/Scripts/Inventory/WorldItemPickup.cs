@@ -32,12 +32,20 @@ public class WorldItemPickup : MonoBehaviour
 
     [Header("Tương tác PC")]
     [Tooltip("Phím tương tác để nhặt vật phẩm khi nhân vật đứng trong vùng Trigger trên PC.")]
-    [SerializeField] private KeyCode interactKey = KeyCode.E;
+    [SerializeField] private KeyCode interactKey = PCInputBindings.InteractKey;
 
-    // Cache sẵn component ở Awake để tuyệt đối không gọi Find() hay GetComponent() trong Update()
+    [Header("Nhãn gợi ý nổi & Ẩn Placeholder")]
+    [Tooltip("Nội dung hiển thị trên nhãn [E] nổi (VD: Nhặt Chìa khóa kho). Để trống sẽ tự lấy 'Nhặt ' + tên vật phẩm.")]
+    [SerializeField] private string customPromptLabel = string.Empty;
+
+    [Tooltip("Bật (true) sau khi đã căn xong vị trí trên tranh để ẩn ô vuông placeholder (alpha = 0) mà vẫn giữ BoxCollider2D và nhãn [E].")]
+    [SerializeField] private bool hidePlaceholderVisual = false;
+
+    // Cache sẵn component & nhãn ở Awake để tuyệt đối không gọi Find() hay GetComponent() trong Update()
     private SpriteRenderer _spriteRenderer;
     private Collider2D _collider;
     private Camera _cachedMainCamera;
+    private string _cachedPromptLabel;
 
     private bool _hasStarted;
     private bool _isVisible;
@@ -51,11 +59,23 @@ public class WorldItemPickup : MonoBehaviour
         _collider = GetComponent<Collider2D>();
         _collider.isTrigger = true;
         _cachedMainCamera = Camera.main;
+        _cachedPromptLabel = ResolvePromptLabel();
+
+        // Áp dụng tùy chọn làm mờ ô vuông placeholder (alpha = 0) nếu bật trên Inspector
+        InteractionPromptUI.ApplyPlaceholderVisualAlpha(_spriteRenderer, hidePlaceholderVisual);
 
         // Edge Case: nếu quên đặt worldObjectId trên Inspector thì dùng tên GameObject làm ID dự phòng
         if (string.IsNullOrWhiteSpace(worldObjectId))
         {
             worldObjectId = gameObject.name;
+        }
+    }
+
+    private void OnValidate()
+    {
+        if (hidePlaceholderVisual)
+        {
+            InteractionPromptUI.ApplyPlaceholderVisualAlpha(GetComponent<SpriteRenderer>(), true);
         }
     }
 
@@ -88,8 +108,9 @@ public class WorldItemPickup : MonoBehaviour
     private void OnDisable()
     {
         // Edge Case chuyển phòng: khi RoomNode tắt GameObject lúc người chơi còn đứng trong Trigger,
-        // Unity không gọi OnTriggerExit2D -> bắt buộc reset cờ để tránh kẹt trạng thái
+        // Unity không gọi OnTriggerExit2D -> bắt buộc reset cờ và ẩn nhãn gợi ý để tránh kẹt trạng thái
         _isPlayerInRange = false;
+        InteractionPromptUI.HidePrompt(this);
     }
 
     private void OnDestroy()
@@ -157,6 +178,11 @@ public class WorldItemPickup : MonoBehaviour
                 _isPlayerInRange = true;
                 Debug.Log($"[WorldItemPickup] Đã vào vùng nhặt: {gameObject.name} (nhấn '{interactKey}' hoặc click/chạm để nhặt).");
             }
+
+            if (_isVisible && !_isPickedUp)
+            {
+                InteractionPromptUI.ShowPrompt(this, transform, _collider, _cachedPromptLabel, interactKey);
+            }
         }
     }
 
@@ -167,6 +193,10 @@ public class WorldItemPickup : MonoBehaviour
         {
             _isPlayerInRange = true;
             Debug.Log($"[WorldItemPickup] Đã vào vùng nhặt (đứng sẵn trong Trigger): {gameObject.name}.");
+            if (_isVisible && !_isPickedUp)
+            {
+                InteractionPromptUI.ShowPrompt(this, transform, _collider, _cachedPromptLabel, interactKey);
+            }
         }
     }
 
@@ -179,12 +209,32 @@ public class WorldItemPickup : MonoBehaviour
                 _isPlayerInRange = false;
                 Debug.Log($"[WorldItemPickup] Đã rời vùng nhặt: {gameObject.name}.");
             }
+
+            InteractionPromptUI.HidePrompt(this);
         }
     }
 
     private void HandlePuzzleStateChanged(string puzzleId, string newState)
     {
-        if (puzzleId == requiredPuzzleId)
+        if (string.Equals(puzzleId, requiredPuzzleId, System.StringComparison.Ordinal))
+        {
+            RefreshVisibility();
+        }
+    }
+
+    private void HandleBoolPuzzleStateChanged(string puzzleId, bool newState)
+    {
+        // Hỗ trợ mở khóa vật phẩm theo cờ cốt truyện bool (VD: DaSuaCauChi / Da_Noi_Cau_Chi) mà không cần tắt GameObject
+        if (IsMatchingRequiredBoolFlag(puzzleId))
+        {
+            RefreshVisibility();
+        }
+    }
+
+    /// <summary>Hàm công khai cho phép Director/Manager yêu cầu kiểm tra lại điều kiện hiện vật phẩm ngay lập tức.</summary>
+    public void RefreshVisibilityNow()
+    {
+        if (!_isPickedUp)
         {
             RefreshVisibility();
         }
@@ -209,19 +259,98 @@ public class WorldItemPickup : MonoBehaviour
             return;
         }
 
-        // 3. So khớp trạng thái hiện tại trong GameStateManager
-        string currentState = GameStateManager.Instance != null
-            ? GameStateManager.Instance.GetPuzzleStateString(requiredPuzzleId)
-            : string.Empty;
+        // 3. Kiểm tra điều kiện: hỗ trợ cả cờ bool (VD: requiredPuzzleState rỗng hoặc "true") lẫn trạng thái chuỗi (VD: "KeyDropped")
+        bool isConditionMet = EvaluateUnlockCondition();
+        SetVisible(isConditionMet);
+    }
 
-        SetVisible(currentState == requiredPuzzleState);
+    private bool EvaluateUnlockCondition()
+    {
+        if (GameStateManager.Instance == null)
+        {
+            return false;
+        }
+
+        // Trường hợp 1: điều kiện là cờ cốt truyện bool (requiredPuzzleState để trống hoặc đặt "true")
+        bool expectsBoolTrue = string.IsNullOrWhiteSpace(requiredPuzzleState)
+                               || string.Equals(requiredPuzzleState, "true", System.StringComparison.OrdinalIgnoreCase);
+        if (expectsBoolTrue)
+        {
+            if (GameStateManager.Instance.GetPuzzleState(requiredPuzzleId))
+            {
+                return true;
+            }
+
+            // Tương thích hai chiều giữa cờ mới DaSuaCauChi và cờ cũ Da_Noi_Cau_Chi cho các vật phẩm mở khóa sau khi sửa cầu chì
+            if (string.Equals(requiredPuzzleId, Chapter1Director.FlagDaSuaCauChi, System.StringComparison.Ordinal)
+                && GameStateManager.Instance.GetPuzzleState(FuseBoxUIController.SolvedFlagId))
+            {
+                return true;
+            }
+
+            if (string.Equals(requiredPuzzleId, FuseBoxUIController.SolvedFlagId, System.StringComparison.Ordinal)
+                && GameStateManager.Instance.GetPuzzleState(Chapter1Director.FlagDaSuaCauChi))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        // Trường hợp 2: so khớp chính xác chuỗi giai đoạn trong puzzleStages (VD: "KeyDropped")
+        string currentState = GameStateManager.Instance.GetPuzzleStateString(requiredPuzzleId);
+        return string.Equals(currentState, requiredPuzzleState, System.StringComparison.Ordinal);
+    }
+
+    private bool IsMatchingRequiredBoolFlag(string changedFlagId)
+    {
+        if (string.IsNullOrEmpty(requiredPuzzleId) || string.IsNullOrEmpty(changedFlagId))
+        {
+            return false;
+        }
+
+        if (string.Equals(changedFlagId, requiredPuzzleId, System.StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        bool isFuseReq = string.Equals(requiredPuzzleId, Chapter1Director.FlagDaSuaCauChi, System.StringComparison.Ordinal)
+                         || string.Equals(requiredPuzzleId, FuseBoxUIController.SolvedFlagId, System.StringComparison.Ordinal);
+        bool isFuseChanged = string.Equals(changedFlagId, Chapter1Director.FlagDaSuaCauChi, System.StringComparison.Ordinal)
+                             || string.Equals(changedFlagId, FuseBoxUIController.SolvedFlagId, System.StringComparison.Ordinal);
+        return isFuseReq && isFuseChanged;
     }
 
     private void SetVisible(bool visible)
     {
         _isVisible = visible;
+        // Chỉ bật/tắt SpriteRenderer và Collider2D thay vì tắt GameObject để vẫn nhận được sự kiện khi cờ cốt truyện đổi
         if (_spriteRenderer != null) _spriteRenderer.enabled = visible;
         if (_collider != null) _collider.enabled = visible;
+
+        if (!visible || _isPickedUp)
+        {
+            InteractionPromptUI.HidePrompt(this);
+        }
+        else if (_isPlayerInRange)
+        {
+            InteractionPromptUI.ShowPrompt(this, transform, _collider, _cachedPromptLabel, interactKey);
+        }
+    }
+
+    private string ResolvePromptLabel()
+    {
+        if (!string.IsNullOrWhiteSpace(customPromptLabel))
+        {
+            return customPromptLabel.Trim();
+        }
+
+        if (itemData != null && !string.IsNullOrWhiteSpace(itemData.displayName))
+        {
+            return $"Nhặt {itemData.displayName}";
+        }
+
+        return $"Nhặt {gameObject.name}";
     }
 
     private void TryPickup()
@@ -281,11 +410,8 @@ public class WorldItemPickup : MonoBehaviour
             GameStateManager.Instance.MarkObjectConsumed(worldObjectId);
         }
 
-        // Đặt SFX_Item_Pickup tại WorldItemPickup thay vì InventoryManager.AddItem để tránh nổ loạt tiếng khi Load Save
-        if (AudioManager.Instance != null)
-        {
-            AudioManager.Instance.PlaySfx("SFX_Item_Pickup");
-        }
+        // Dùng hằng số AudioKeys tránh magic string (AudioManager có cooldown 0.04s nên không bị kêu đúp)
+        AudioManager.Instance?.PlaySFX(AudioKeys.SFX_Item_Pickup);
 
         Debug.Log($"[WorldItemPickup] Đã nhặt thành công: {itemData.displayName} ({itemData.itemId}).");
 
@@ -314,6 +440,7 @@ public class WorldItemPickup : MonoBehaviour
         if (!_isSubscribed && GameStateManager.Instance != null)
         {
             GameStateManager.Instance.OnPuzzleStateChanged += HandlePuzzleStateChanged;
+            GameStateManager.Instance.OnBoolPuzzleStateChanged += HandleBoolPuzzleStateChanged;
             _isSubscribed = true;
         }
     }
@@ -323,6 +450,7 @@ public class WorldItemPickup : MonoBehaviour
         if (_isSubscribed && GameStateManager.Instance != null)
         {
             GameStateManager.Instance.OnPuzzleStateChanged -= HandlePuzzleStateChanged;
+            GameStateManager.Instance.OnBoolPuzzleStateChanged -= HandleBoolPuzzleStateChanged;
         }
 
         _isSubscribed = false;
@@ -336,20 +464,7 @@ public class WorldItemPickup : MonoBehaviour
 
     private bool WasInteractKeyPressed()
     {
-#if ENABLE_INPUT_SYSTEM
-        Keyboard keyboard = Keyboard.current;
-        if (keyboard != null && interactKey == KeyCode.E && keyboard.eKey.wasPressedThisFrame)
-        {
-            return true;
-        }
-#endif
-#if ENABLE_LEGACY_INPUT_MANAGER
-        if (Input.GetKeyDown(interactKey))
-        {
-            return true;
-        }
-#endif
-        return false;
+        return PCInputBindings.WasInteractKeyPressed();
     }
 
     private static bool TryGetPointerDownScreenPosition(out Vector2 screenPosition, out int pointerId)

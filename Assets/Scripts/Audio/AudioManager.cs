@@ -61,7 +61,16 @@ public class AudioManager : MonoBehaviour
     [Tooltip("Kênh Ambience B chạy song song với BGM để Crossfade tiếng mưa/gió/môi trường.")]
     [SerializeField] private AudioSource ambSourceB;
 
-    [Tooltip("Kênh SFX gốc (được gộp làm slot đầu tiên trong Pool 6 AudioSource SFX).")]
+    [Tooltip("Kênh Ambient mưa/gió độc lập (loop = true, playOnAwake = false), tự chỉnh cường độ giữa ngoài trời và trong nhà.")]
+    [SerializeField] private AudioSource ambientSource;
+
+    [Tooltip("Clip mưa gió môi trường mặc định (AMB_RainWind_Loop) được nạp sẵn qua Menu 40.")]
+    [SerializeField] private AudioClip defaultAmbientClip;
+
+    [Tooltip("Kênh SFX chuyên dụng cho UI (dùng PlayOneShot, giữ cố định pitch = 1.0 không bị méo tiếng nút bấm).")]
+    [SerializeField] private AudioSource uiSfxSource;
+
+    [Tooltip("Kênh SFX Gameplay gốc (được gộp làm slot đầu tiên trong Pool 6 AudioSource SFX).")]
     [SerializeField] private AudioSource sfxSource;
 
     [Header("Cấu hình Crossfade, Ambience & Chống spam SFX")]
@@ -73,6 +82,9 @@ public class AudioManager : MonoBehaviour
 
     [Tooltip("Thời gian hồi tối thiểu (giây) giữa 2 lần phát cùng một key SFX để tránh nổ loa khi gọi trùng trong cùng frame.")]
     [SerializeField] private float sfxCooldownSeconds = 0.04f;
+
+    [Tooltip("Hệ số khuếch đại riêng cho tiếng ghế đổ (SFX_Ending_ChairFall) ở cảnh Bad Ending — nhân trực tiếp vào PlayOneShot volumeScale cùng SFX Volume của Settings.")]
+    [SerializeField, Range(0.1f, 2.5f)] private float chairKickSfxVolume = 1.6f;
 
     // 2 cặp AudioSource luân phiên cho Crossfade BGM & Ambience
     private AudioSource _activeBgmSource;
@@ -94,6 +106,13 @@ public class AudioManager : MonoBehaviour
     // Hệ số tạm thời theo bối cảnh (VD: 1.0 ngoài trời, 0.35 trong nhà kín) — dùng chung cho mọi Chapter
     private float _ambienceSceneScale = 1f;
     private Coroutine _ambSceneScaleCoroutine;
+
+    // Trạng thái kênh Ambient mưa/gió độc lập (0-GC, dùng Time.unscaledDeltaTime)
+    private float _ambientBaseVolume = 1f;
+    private float _ambientFadeFactor;
+    private float _ambientIntensity = 1f;
+    private Coroutine _ambientFadeCoroutine;
+    private Coroutine _ambientIntensityCoroutine;
 
     // Pool cố định 6 AudioSource SFX (khởi tạo 1 lần ở Awake — 0 GC lúc chơi) + bảng cooldown theo từng key
     private readonly AudioSource[] _sfxPool = new AudioSource[SfxPoolSize];
@@ -135,6 +154,8 @@ public class AudioManager : MonoBehaviour
         StopBgmFadeCoroutine();
         StopAmbFadeCoroutine();
         StopAmbSceneScaleCoroutine();
+        StopAmbientFadeCoroutine();
+        StopAmbientIntensityCoroutine();
 
         if (Instance == this)
         {
@@ -249,6 +270,18 @@ public class AudioManager : MonoBehaviour
             _inactiveAmbSource.volume = _inactiveAmbBaseVolume * effectiveAmb * _inactiveAmbFadeFactor;
         }
 
+        // Cập nhật tức thì kênh Ambient mưa/gió theo Master * BGM và trạng thái Mute từ Cài đặt
+        if (ambientSource != null)
+        {
+            ambientSource.mute = IsMuted;
+            ambientSource.volume = Mathf.Clamp01(_ambientBaseVolume * effectiveBgm * _ambientFadeFactor * _ambientIntensity);
+        }
+
+        if (uiSfxSource != null)
+        {
+            uiSfxSource.mute = IsMuted;
+        }
+
         for (int i = 0; i < _sfxPool.Length; i++)
         {
             if (_sfxPool[i] != null)
@@ -310,6 +343,70 @@ public class AudioManager : MonoBehaviour
 
         _activeBgmSource.clip = entry.clip;
         _activeBgmSource.loop = entry.loop;
+        _activeBgmSource.mute = IsMuted;
+        _activeBgmSource.volume = 0f;
+
+        if (!_isBackgroundAudioPaused)
+        {
+            _activeBgmSource.Play();
+        }
+
+        float duration = fadeDuration < 0f ? Mathf.Max(0f, defaultCrossfadeDuration) : fadeDuration;
+        if (duration <= 0f)
+        {
+            FinishBgmCrossfadeImmediate();
+            return;
+        }
+
+        _bgmFadeCoroutine = StartCoroutine(CrossfadeBgmRoutine(duration));
+    }
+
+    /// <summary>Kiểm tra nhanh một mã BGM có tồn tại clip hợp lệ trong các AudioLibrary hay không (O(1), 0-GC).</summary>
+    public bool HasBgm(string bgmId)
+    {
+        if (string.IsNullOrWhiteSpace(bgmId))
+        {
+            return false;
+        }
+
+        return TryResolveBgm(bgmId.Trim(), out AudioEntry entry) && entry != null && entry.clip != null;
+    }
+
+    /// <summary>
+    /// Phát trực tiếp một AudioClip nhạc nền qua hệ thống Crossfade 2 AudioSource (dùng cho clip dự phòng như Credits fallback BGM),
+    /// tuân thủ trọn vẹn MasterVolume, BgmVolume và trạng thái Mute.
+    /// </summary>
+    public void PlayBgmClip(AudioClip clip, float volumeScale = 0.75f, bool loop = true, float fadeDuration = -1f)
+    {
+        if (clip == null) return;
+
+        EnsureAudioSourcesAndSfxPool();
+
+        if (_activeBgmSource != null
+            && (_activeBgmSource.isPlaying || _isBackgroundAudioPaused)
+            && _activeBgmSource.clip == clip)
+        {
+            return;
+        }
+
+        StopBgmFadeCoroutine();
+
+        AudioSource previousActive = _activeBgmSource;
+        float previousBaseVolume = _activeBgmBaseVolume;
+        float previousFadeFactor = _activeBgmFadeFactor;
+
+        _activeBgmSource = _inactiveBgmSource;
+        _inactiveBgmSource = previousActive;
+
+        _inactiveBgmBaseVolume = previousBaseVolume;
+        _inactiveBgmFadeFactor = (_inactiveBgmSource != null && _inactiveBgmSource.isPlaying) ? previousFadeFactor : 0f;
+
+        _activeBgmBaseVolume = Mathf.Clamp(volumeScale, 0f, 1.5f);
+        _activeBgmFadeFactor = 0f;
+        CurrentBgmId = clip.name;
+
+        _activeBgmSource.clip = clip;
+        _activeBgmSource.loop = loop;
         _activeBgmSource.mute = IsMuted;
         _activeBgmSource.volume = 0f;
 
@@ -462,6 +559,127 @@ public class AudioManager : MonoBehaviour
         _ambSceneScaleCoroutine = StartCoroutine(FadeAmbienceSceneScaleRoutine(clampedTarget, fadeDuration));
     }
 
+    // ================= KÊNH AMBIENT MƯA/GIÓ ĐỘC LẬP (PLAY / INTENSITY / STOP) =================
+
+    /// <summary>Phát clip mưa/gió mặc định (AMB_RainWind_Loop) nếu đã được gắn và chưa phát.</summary>
+    public void PlayDefaultAmbient(float volumeScale = 1f, float fadeDuration = 0.6f)
+    {
+        if (defaultAmbientClip == null)
+        {
+            return;
+        }
+
+        PlayAmbient(defaultAmbientClip, volumeScale, fadeDuration);
+    }
+
+    /// <summary>
+    /// Phát vòng lặp âm thanh môi trường trên kênh ambientSource độc lập với BGM và SFX (fade mượt bằng Time.unscaledDeltaTime).
+    /// </summary>
+    public void PlayAmbient(AudioClip clip, float volumeScale = 1f, float fadeDuration = 0.6f)
+    {
+        if (clip == null)
+        {
+            return;
+        }
+
+        EnsureAudioSourcesAndSfxPool();
+        if (ambientSource == null)
+        {
+            return;
+        }
+
+        float clampedVolume = Mathf.Clamp(volumeScale, 0f, 1.5f);
+
+        // Nếu đang phát đúng clip hiện tại -> chỉ cập nhật mượt biên độ mà không khởi động lại từ đầu vòng lặp
+        if ((ambientSource.isPlaying || _isBackgroundAudioPaused) && ambientSource.clip == clip)
+        {
+            _ambientBaseVolume = clampedVolume;
+            if (_ambientFadeFactor < 0.999f)
+            {
+                StopAmbientFadeCoroutine();
+                if (fadeDuration <= 0f)
+                {
+                    _ambientFadeFactor = 1f;
+                    ApplyLiveVolumes();
+                }
+                else
+                {
+                    _ambientFadeCoroutine = StartCoroutine(FadeAmbientRoutine(_ambientFadeFactor, 1f, fadeDuration, stopOnComplete: false));
+                }
+            }
+            else
+            {
+                ApplyLiveVolumes();
+            }
+            return;
+        }
+
+        StopAmbientFadeCoroutine();
+
+        _ambientBaseVolume = clampedVolume;
+        _ambientFadeFactor = fadeDuration <= 0f ? 1f : 0f;
+
+        ambientSource.clip = clip;
+        ambientSource.loop = true;
+        ambientSource.mute = IsMuted;
+        ApplyLiveVolumes();
+
+        if (!_isBackgroundAudioPaused)
+        {
+            ambientSource.Play();
+        }
+
+        if (fadeDuration > 0f)
+        {
+            _ambientFadeCoroutine = StartCoroutine(FadeAmbientRoutine(0f, 1f, fadeDuration, stopOnComplete: false));
+        }
+    }
+
+    /// <summary>
+    /// Điều chỉnh cường độ kênh Ambient theo bối cảnh (VD: 1.0f ngoài trời, 0.32f trong nhà kín) bằng Time.unscaledDeltaTime.
+    /// </summary>
+    public void SetAmbientIntensity(float multiplier, float fadeDuration = 0.5f)
+    {
+        float clampedTarget = Mathf.Clamp(multiplier, 0f, 1.5f);
+        StopAmbientIntensityCoroutine();
+
+        if (fadeDuration <= 0f || Mathf.Approximately(_ambientIntensity, clampedTarget))
+        {
+            _ambientIntensity = clampedTarget;
+            ApplyLiveVolumes();
+            return;
+        }
+
+        _ambientIntensityCoroutine = StartCoroutine(FadeAmbientIntensityRoutine(clampedTarget, fadeDuration));
+    }
+
+    /// <summary>Dừng kênh Ambient mưa/gió kèm fade mượt (dùng khi vào cảnh yên lặng tuyệt đối / Bad Ending).</summary>
+    public void StopAmbient(float fadeDuration = 0.3f)
+    {
+        StopAmbientFadeCoroutine();
+
+        if (ambientSource == null || !ambientSource.isPlaying)
+        {
+            _ambientFadeFactor = 0f;
+            if (ambientSource != null)
+            {
+                ambientSource.Stop();
+                ambientSource.volume = 0f;
+            }
+            return;
+        }
+
+        if (fadeDuration <= 0f)
+        {
+            _ambientFadeFactor = 0f;
+            ambientSource.Stop();
+            ambientSource.volume = 0f;
+            return;
+        }
+
+        _ambientFadeCoroutine = StartCoroutine(FadeAmbientRoutine(_ambientFadeFactor, 0f, fadeDuration, stopOnComplete: true));
+    }
+
     // ================= TẠM DỪNG / PHÁT TIẾP NỀN (DÙNG CHO VIDEO CUTSCENE) =================
 
     /// <summary>Tạm dừng cả BGM lẫn Ambience khi chạy Video Cutscene mà không làm mất tên track hay vị trí phát.</summary>
@@ -474,6 +692,7 @@ public class AudioManager : MonoBehaviour
         if (_inactiveBgmSource != null && _inactiveBgmSource.isPlaying) _inactiveBgmSource.Pause();
         if (_activeAmbSource != null && _activeAmbSource.isPlaying) _activeAmbSource.Pause();
         if (_inactiveAmbSource != null && _inactiveAmbSource.isPlaying) _inactiveAmbSource.Pause();
+        if (ambientSource != null && ambientSource.isPlaying) ambientSource.Pause();
     }
 
     /// <summary>Phát tiếp cả BGM lẫn Ambience sau khi kết thúc hoặc bỏ qua Video Cutscene.</summary>
@@ -504,6 +723,12 @@ public class AudioManager : MonoBehaviour
             _inactiveAmbSource.UnPause();
         }
 
+        if (ambientSource != null && ambientSource.clip != null && _ambientFadeFactor > 0.01f)
+        {
+            ambientSource.UnPause();
+            if (!ambientSource.isPlaying) ambientSource.Play();
+        }
+
         ApplyLiveVolumes();
     }
 
@@ -516,10 +741,9 @@ public class AudioManager : MonoBehaviour
     }
 
     /// <summary>
-    /// Phát hiệu ứng âm thanh qua Pool cố định 6 AudioSource (0 GC, chống cắt tiếng khi nhiều SFX kêu cùng lúc),
-    /// hỗ trợ pitchJitter nhẹ giúp tiếng bấm phím/bước chân tự nhiên và cooldown 0.04s chống nổ loa.
+    /// Phát hiệu ứng UI chuyên dụng qua kênh uiSfxSource (PlayOneShot, cố định pitch = 1.0, không bị lệch cao độ).
     /// </summary>
-    public void PlaySFX(string key, float pitchJitter = 0.04f)
+    public void PlayUISfx(string key)
     {
         if (string.IsNullOrWhiteSpace(key) || IsMuted)
         {
@@ -527,6 +751,63 @@ public class AudioManager : MonoBehaviour
         }
 
         string normalizedKey = key.Trim();
+        float now = Time.unscaledTime;
+        if (sfxCooldownSeconds > 0f
+            && _sfxLastPlayedTime.TryGetValue(normalizedKey, out float lastPlayed)
+            && (now - lastPlayed) < sfxCooldownSeconds)
+        {
+            return;
+        }
+
+        if (!TryResolveSfx(normalizedKey, out AudioEntry entry) || entry == null || entry.clip == null)
+        {
+            return;
+        }
+
+        float finalVolume = Mathf.Clamp01(Mathf.Clamp(entry.defaultVolume, 0f, 1.5f) * GetEffectiveSfxVolume());
+        if (finalVolume <= 0f)
+        {
+            return;
+        }
+
+        EnsureAudioSourcesAndSfxPool();
+        if (uiSfxSource == null)
+        {
+            return;
+        }
+
+        // Kênh UI luôn giữ pitch cố định 1.0 và phát bằng PlayOneShot để không cắt tiếng khi bấm nhanh
+        uiSfxSource.pitch = 1f;
+        uiSfxSource.mute = IsMuted;
+        uiSfxSource.PlayOneShot(entry.clip, finalVolume);
+        _sfxLastPlayedTime[normalizedKey] = now;
+    }
+
+    /// <summary>Tên gọi phụ (camelCase) chuyển tiếp sang PlayUISfx().</summary>
+    public void PlayUiSfx(string key)
+    {
+        PlayUISfx(key);
+    }
+
+    /// <summary>
+    /// Phát hiệu ứng âm thanh qua Pool cố định 6 AudioSource (0 GC, chống cắt tiếng khi nhiều SFX kêu cùng lúc),
+    /// hỗ trợ pitchMin..pitchMax trên AudioEntry hoặc pitchJitter nhẹ, volumeScale (0..1) và cooldown 0.04s chống nổ loa.
+    /// </summary>
+    public void PlaySFX(string key, float pitchJitter = 0.04f, float volumeScale = 1f)
+    {
+        if (string.IsNullOrWhiteSpace(key) || IsMuted || volumeScale <= 0f)
+        {
+            return;
+        }
+
+        string normalizedKey = key.Trim();
+
+        // Tự động chuyển SFX_UI_Click sang kênh UI chuyên dụng (pitch cố định 1.0)
+        if (string.Equals(normalizedKey, AudioKeys.SFX_UI_Click, StringComparison.OrdinalIgnoreCase))
+        {
+            PlayUISfx(normalizedKey);
+            return;
+        }
 
         // Chống spam / nổ loa khi 2 sự kiện gọi cùng 1 key SFX trong cùng frame (cooldown 0.04s)
         float now = Time.unscaledTime;
@@ -542,7 +823,16 @@ public class AudioManager : MonoBehaviour
             return;
         }
 
-        float finalVolume = Mathf.Clamp(entry.defaultVolume, 0f, 1.5f) * GetEffectiveSfxVolume();
+        bool isChairKickSfx = string.Equals(normalizedKey, AudioKeys.SFX_Ending_ChairFall, StringComparison.OrdinalIgnoreCase);
+        if (isChairKickSfx)
+        {
+            // Giảm nhanh / dừng BGM & Ambience nếu còn đang chạy để tiếng ghế đổ nổi bật rõ ràng
+            StopBGM(0.1f);
+            StopAmbience(0.1f);
+            StopAmbient(0.1f);
+        }
+
+        float finalVolume = Mathf.Clamp(entry.defaultVolume, 0f, 1.5f) * GetEffectiveSfxVolume() * Mathf.Clamp01(volumeScale);
         if (finalVolume <= 0f)
         {
             return;
@@ -559,16 +849,82 @@ public class AudioManager : MonoBehaviour
             return;
         }
 
-        float effectiveJitter = entry.pitchVariance > 0f ? entry.pitchVariance : Mathf.Max(0f, pitchJitter);
-        channel.pitch = effectiveJitter > 0f
-            ? 1f + UnityEngine.Random.Range(-effectiveJitter, effectiveJitter)
-            : 1f;
+        // Ưu tiên dải pitchMin..pitchMax khai báo trên AudioEntry; nếu giữ mặc định 1..1 sẽ fallback về pitchVariance / pitchJitter
+        channel.pitch = ResolveSfxPitch(entry, pitchJitter);
         channel.mute = IsMuted;
-        channel.volume = Mathf.Clamp01(finalVolume);
-        channel.clip = entry.clip;
-        channel.Play();
+        channel.spatialBlend = 0f; // Bảo đảm âm thanh 2D, không suy hao theo khoảng cách camera
+
+        if (isChairKickSfx)
+        {
+            // Dùng PlayOneShot để hỗ trợ khuếch đại > 1.0 theo chairKickSfxVolume (vẫn nhân cùng Master/SFX Volume từ Settings)
+            channel.volume = 1f;
+            channel.PlayOneShot(entry.clip, finalVolume * chairKickSfxVolume);
+        }
+        else
+        {
+            channel.volume = Mathf.Clamp01(finalVolume);
+            channel.clip = entry.clip;
+            channel.Play();
+        }
 
         _sfxLastPlayedTime[normalizedKey] = now;
+    }
+
+    /// <summary>
+    /// Phát trực tiếp một AudioClip SFX qua Pool 6 kênh (0-GC) kèm biến thiên pitch nhẹ, tuân thủ Master/SFX Volume và Mute.
+    /// </summary>
+    public void PlaySFXClip(AudioClip clip, float volumeScale = 1f, float pitchMin = 1f, float pitchMax = 1f)
+    {
+        if (clip == null || IsMuted || volumeScale <= 0f)
+        {
+            return;
+        }
+
+        float finalVolume = Mathf.Clamp01(GetEffectiveSfxVolume() * Mathf.Clamp(volumeScale, 0f, 1.5f));
+        if (finalVolume <= 0f)
+        {
+            return;
+        }
+
+        EnsureAudioSourcesAndSfxPool();
+
+        AudioSource channel = _sfxPool[_sfxPoolIndex];
+        _sfxPoolIndex = (_sfxPoolIndex + 1) % _sfxPool.Length;
+        if (channel == null)
+        {
+            return;
+        }
+
+        float lo = Mathf.Min(pitchMin, pitchMax);
+        float hi = Mathf.Max(pitchMin, pitchMax);
+        channel.pitch = Mathf.Approximately(lo, hi) ? lo : UnityEngine.Random.Range(lo, hi);
+        channel.mute = IsMuted;
+        channel.volume = finalVolume;
+        channel.clip = clip;
+        channel.Play();
+    }
+
+    private static float ResolveSfxPitch(AudioEntry entry, float fallbackJitter)
+    {
+        if (entry != null)
+        {
+            float pMin = entry.pitchMin > 0.01f ? entry.pitchMin : 1f;
+            float pMax = entry.pitchMax > 0.01f ? entry.pitchMax : 1f;
+            if (!Mathf.Approximately(pMin, 1f) || !Mathf.Approximately(pMax, 1f))
+            {
+                float lo = Mathf.Min(pMin, pMax);
+                float hi = Mathf.Max(pMin, pMax);
+                return Mathf.Approximately(lo, hi) ? lo : UnityEngine.Random.Range(lo, hi);
+            }
+
+            if (entry.pitchVariance > 0f)
+            {
+                return 1f + UnityEngine.Random.Range(-entry.pitchVariance, entry.pitchVariance);
+            }
+        }
+
+        float jitter = Mathf.Max(0f, fallbackJitter);
+        return jitter > 0f ? 1f + UnityEngine.Random.Range(-jitter, jitter) : 1f;
     }
 
     // ================= TRA CỨU ĐA THƯ VIỆN (ƯU TIÊN CLIP THẬT -> FALLBACK PLACEHOLDER) =================
@@ -858,12 +1214,14 @@ public class AudioManager : MonoBehaviour
         if (bgmSourceB == null) bgmSourceB = CreateChildAudioSource("BgmSourceB", loop: true);
         if (ambSourceA == null) ambSourceA = CreateChildAudioSource("AmbSourceA", loop: true);
         if (ambSourceB == null) ambSourceB = CreateChildAudioSource("AmbSourceB", loop: true);
+        if (ambientSource == null) ambientSource = CreateChildAudioSource("AmbientSource", loop: true);
 
         if (_activeBgmSource == null) _activeBgmSource = bgmSourceA;
         if (_inactiveBgmSource == null) _inactiveBgmSource = bgmSourceB;
         if (_activeAmbSource == null) _activeAmbSource = ambSourceA;
         if (_inactiveAmbSource == null) _inactiveAmbSource = ambSourceB;
 
+        if (uiSfxSource == null) uiSfxSource = CreateChildAudioSource("UiSfxSource", loop: false);
         if (sfxSource == null) sfxSource = CreateInternalAudioSource(loop: false);
 
         // Khởi tạo sẵn 6 AudioSource SFX cố định 1 lần duy nhất (slot 0 tái sử dụng sfxSource)
@@ -922,6 +1280,84 @@ public class AudioManager : MonoBehaviour
         {
             StopCoroutine(_ambFadeCoroutine);
             _ambFadeCoroutine = null;
+        }
+    }
+
+    private IEnumerator FadeAmbientRoutine(float fromFactor, float toFactor, float duration, bool stopOnComplete)
+    {
+        float elapsed = 0f;
+        try
+        {
+            while (elapsed < duration)
+            {
+                if (!_isBackgroundAudioPaused)
+                {
+                    elapsed += Time.unscaledDeltaTime;
+                    float t = Mathf.Clamp01(elapsed / duration);
+                    _ambientFadeFactor = Mathf.Lerp(fromFactor, toFactor, t);
+                    ApplyLiveVolumes();
+                }
+
+                yield return null;
+            }
+
+            _ambientFadeFactor = toFactor;
+            if (stopOnComplete && ambientSource != null)
+            {
+                ambientSource.Stop();
+                ambientSource.volume = 0f;
+            }
+            else
+            {
+                ApplyLiveVolumes();
+            }
+        }
+        finally
+        {
+            _ambientFadeCoroutine = null;
+        }
+    }
+
+    private IEnumerator FadeAmbientIntensityRoutine(float targetIntensity, float duration)
+    {
+        float startIntensity = _ambientIntensity;
+        float elapsed = 0f;
+
+        try
+        {
+            while (elapsed < duration)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+                _ambientIntensity = Mathf.Lerp(startIntensity, targetIntensity, t);
+                ApplyLiveVolumes();
+                yield return null;
+            }
+
+            _ambientIntensity = targetIntensity;
+            ApplyLiveVolumes();
+        }
+        finally
+        {
+            _ambientIntensityCoroutine = null;
+        }
+    }
+
+    private void StopAmbientFadeCoroutine()
+    {
+        if (_ambientFadeCoroutine != null)
+        {
+            StopCoroutine(_ambientFadeCoroutine);
+            _ambientFadeCoroutine = null;
+        }
+    }
+
+    private void StopAmbientIntensityCoroutine()
+    {
+        if (_ambientIntensityCoroutine != null)
+        {
+            StopCoroutine(_ambientIntensityCoroutine);
+            _ambientIntensityCoroutine = null;
         }
     }
 

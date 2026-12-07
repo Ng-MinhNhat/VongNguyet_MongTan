@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::ItemData
   itemId: Ch1_ManhThu_NuaPhai
   displayName: "M\u1EA3nh th\u01B0 b\u1ECB x\xE9 (N\u1EEDa ph\u1EA3i)"
-  icon: {fileID: 7482667652216324306, guid: 311925a002f4447b3a28927169b83ea6, type: 3}
+  icon: {fileID: 21300000, guid: 1322152760da9af4cb2e5da10d026950, type: 3}
   description: "N\u1EEDa ph\u1EA3i c\u1EE7a m\u1ED9t t\u1EDD gi\u1EA5y b\u1ECB x\xE9
     r\xE1ch, v\u1EABn c\xF2n r\xF5 n\xE9t ch\u1EEF vi\u1EBFt tay."
   category: 0

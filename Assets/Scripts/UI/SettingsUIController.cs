@@ -13,7 +13,10 @@ using UnityEngine.InputSystem;
 /// </summary>
 public class SettingsUIController : MonoBehaviour
 {
-    private const string TestSfxId = "SFX_UI_Click";
+    private const string PrefKeyMaster = "VN_Audio_Master";
+    private const string PrefKeyBgm = "VN_Audio_BGM";
+    private const string PrefKeySfx = "VN_Audio_SFX";
+    private const string PrefKeyMuted = "VN_Audio_Muted";
 
     // Singleton gọn nhẹ theo vòng đời Scene hiện tại (KHÔNG dùng DontDestroyOnLoad)
     public static SettingsUIController Instance { get; private set; }
@@ -61,6 +64,10 @@ public class SettingsUIController : MonoBehaviour
     [Tooltip("Tùy chọn: nút nền tối phía sau để chạm ra ngoài khung là đóng và lưu nhanh.")]
     [SerializeField] private Button backdropCloseButton;
 
+    [Header("Cài đặt hiển thị PC (Tùy chọn)")]
+    [Tooltip("PCDisplaySettingsUIBinder quản lý 2 hàng Hiển thị & Độ phân giải bên trong bảng Cài đặt.")]
+    [SerializeField] private PCDisplaySettingsUIBinder displaySettingsBinder;
+
     private AudioManager _subscribedAudioManager;
     private bool _areListenersRegistered;
 
@@ -85,6 +92,15 @@ public class SettingsUIController : MonoBehaviour
     private void OnEnable()
     {
         TrySubscribeAudioManager();
+        // Đồng bộ ngay giá trị Slider, Toggle Mute và số % khi bật bảng để tránh hiển thị lệch phần trăm
+        SyncUIFromAudioManager();
+    }
+
+    private void Start()
+    {
+        // Đồng bộ dự phòng trong Start() đề phòng OnEnable chạy trước AudioManager.Awake()
+        TrySubscribeAudioManager();
+        SyncUIFromAudioManager();
     }
 
     private void OnDisable()
@@ -141,6 +157,7 @@ public class SettingsUIController : MonoBehaviour
 
         TrySubscribeAudioManager();
         SyncUIFromAudioManager();
+        displaySettingsBinder?.RefreshLabels();
 
         SetGameObjectActiveSafe(panelRoot, true);
         IsOpen = true;
@@ -174,10 +191,10 @@ public class SettingsUIController : MonoBehaviour
     public void SyncUIFromAudioManager()
     {
         AudioManager audio = AudioManager.Instance;
-        float master = audio != null ? audio.MasterVolume : 1f;
-        float bgm = audio != null ? audio.BgmVolume : 1f;
-        float sfx = audio != null ? audio.SfxVolume : 1f;
-        bool isMuted = audio != null && audio.IsMuted;
+        float master = audio != null ? audio.MasterVolume : Mathf.Clamp01(PlayerPrefs.GetFloat(PrefKeyMaster, 1f));
+        float bgm = audio != null ? audio.BgmVolume : Mathf.Clamp01(PlayerPrefs.GetFloat(PrefKeyBgm, 1f));
+        float sfx = audio != null ? audio.SfxVolume : Mathf.Clamp01(PlayerPrefs.GetFloat(PrefKeySfx, 1f));
+        bool isMuted = audio != null ? audio.IsMuted : (PlayerPrefs.GetInt(PrefKeyMuted, 0) != 0);
 
         if (masterSlider != null) masterSlider.SetValueWithoutNotify(master);
         if (bgmSlider != null) bgmSlider.SetValueWithoutNotify(bgm);
@@ -236,7 +253,7 @@ public class SettingsUIController : MonoBehaviour
     {
         if (AudioManager.Instance != null)
         {
-            AudioManager.Instance.PlaySfx(TestSfxId);
+            AudioManager.Instance.PlayUISfx(AudioKeys.SFX_UI_Click);
         }
     }
 
@@ -244,7 +261,7 @@ public class SettingsUIController : MonoBehaviour
     {
         if (AudioManager.Instance != null)
         {
-            AudioManager.Instance.PlaySfx(TestSfxId);
+            AudioManager.Instance.PlayUISfx(AudioKeys.SFX_UI_Click);
         }
 
         Close();

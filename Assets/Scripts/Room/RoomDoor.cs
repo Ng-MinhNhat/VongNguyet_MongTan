@@ -1,4 +1,5 @@
 using System;
+using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.EventSystems;
@@ -22,7 +23,7 @@ public class RoomDoor : MonoBehaviour
 
     [Header("Cài đặt tương tác (PC & Mobile)")]
     [Tooltip("Phím tương tác khi nhân vật đứng trong vùng Trigger của cửa trên PC.")]
-    [SerializeField] private KeyCode interactKey = KeyCode.E;
+    [SerializeField] private KeyCode interactKey = PCInputBindings.InteractKey;
 
     [Tooltip("Cho phép người chơi click chuột (PC) hoặc chạm trực tiếp (Mobile) lên Collider2D của cửa.")]
     [SerializeField] private bool allowDirectClickOrTouch = true;
@@ -56,9 +57,30 @@ public class RoomDoor : MonoBehaviour
     [Tooltip("Phát ngay trước khi bắt đầu Fade chuyển phòng (gắn SFX mở cửa / bước chân).")]
     [SerializeField] private UnityEvent onDoorEntered;
 
-    // Cache sẵn Component trong Awake() — tuyệt đối không gọi Find() hay GetComponent() trong Update()
+    [Header("Nhãn gợi ý nổi & Ẩn Placeholder")]
+    [Tooltip("Nội dung hiển thị trên nhãn [E] nổi (VD: Sang Hành Lang). Để trống sẽ tự suy ra từ targetRoomId.")]
+    [SerializeField] private string customPromptLabel = string.Empty;
+
+    [Tooltip("Bật (true) sau khi đã căn xong vị trí trên tranh để ẩn ô vuông placeholder (alpha = 0) mà vẫn giữ BoxCollider2D và nhãn [E].")]
+    [SerializeField] private bool hidePlaceholderVisual = false;
+
+    [Header("Lối ra mép màn hình (Edge Exit)")]
+    [Tooltip("Đánh dấu lối ra nằm ở mép màn hình không có khung cửa trên tranh (VD: Room_PhongKho) để giữ nhãn chữ nhấp nháy nhẹ khi ẩn placeholder.")]
+    public bool isEdgeExit = false;
+
+    [Tooltip("Tùy chọn: nhãn chữ TMP_Text ('→ ...') con của cửa. Để trống sẽ tự cache 1 lần trong Awake().")]
+    public TMP_Text edgeExitLabel;
+
+    // Thông số nhấp nháy độ mờ cho nhãn lối ra mép màn hình (tối ưu 0-GC)
+    private const float EdgeExitMinAlpha = 0.45f;
+    private const float EdgeExitMaxAlpha = 0.95f;
+    private const float EdgeExitPulseSpeed = 0.75f;
+
+    // Cache sẵn Component và nhãn hiển thị trong Awake() — tuyệt đối không gọi Find() hay GetComponent() trong Update()
     private Collider2D _collider2D;
+    private SpriteRenderer _spriteRenderer;
     private Camera _cachedMainCamera;
+    private string _cachedPromptLabel;
 
     private bool _isPlayerInRange;
     private bool _isProcessingDoor; // Chống gọi lồng / spam-click trong cùng một frame
@@ -66,19 +88,49 @@ public class RoomDoor : MonoBehaviour
     private void Awake()
     {
         _collider2D = GetComponent<Collider2D>();
+        _spriteRenderer = GetComponent<SpriteRenderer>();
         _cachedMainCamera = Camera.main;
+        _cachedPromptLabel = ResolvePromptLabel();
+
+        // Tự cache sẵn nhãn chữ TMP_Text con 1 lần duy nhất trong Awake() nếu chưa gán thủ công trên Inspector
+        if (edgeExitLabel == null)
+        {
+            edgeExitLabel = GetComponentInChildren<TMP_Text>(true);
+        }
+
+        // Làm mờ ô vuông placeholder (alpha = 0) nếu đã bật tùy chọn ẩn trên Inspector
+        InteractionPromptUI.ApplyPlaceholderVisualAlpha(_spriteRenderer, hidePlaceholderVisual);
+    }
+
+    private void OnValidate()
+    {
+        // Cập nhật xem trước ngay trong Edit Mode khi bật hidePlaceholderVisual trên Inspector
+        if (hidePlaceholderVisual)
+        {
+            InteractionPromptUI.ApplyPlaceholderVisualAlpha(GetComponent<SpriteRenderer>(), true);
+        }
     }
 
     private void OnDisable()
     {
         // Edge Case chuyển phòng: khi RoomNode tắt GameObject phòng lúc nhân vật còn trong Trigger,
-        // Unity không gọi OnTriggerExit2D -> bắt buộc reset cờ về false để tránh kẹt trạng thái khi quay lại
+        // Unity không gọi OnTriggerExit2D -> bắt buộc reset cờ và ẩn nhãn gợi ý để tránh kẹt trạng thái
         _isPlayerInRange = false;
         _isProcessingDoor = false;
+        InteractionPromptUI.HidePrompt(this);
     }
 
     private void Update()
     {
+        // Nhấp nháy nhẹ độ mờ (0.45f -> 0.95f) cho nhãn lối ra mép màn hình (chỉ chạy khi isEdgeExit bật, 0-GC)
+        if (isEdgeExit && edgeExitLabel != null)
+        {
+            float pulse = Mathf.PingPong(Time.time * EdgeExitPulseSpeed, 1f);
+            Color labelColor = edgeExitLabel.color;
+            labelColor.a = Mathf.Lerp(EdgeExitMinAlpha, EdgeExitMaxAlpha, pulse);
+            edgeExitLabel.color = labelColor;
+        }
+
         // 1. Tương tác bằng phím PC khi nhân vật đang đứng trong vùng Trigger của cửa
         if (_isPlayerInRange && WasInteractKeyPressed())
         {
@@ -124,17 +176,62 @@ public class RoomDoor : MonoBehaviour
 
     private void OnTriggerEnter2D(Collider2D collision)
     {
-        if (collision.CompareTag("Player"))
+        if (IsPlayerCollider(collision))
         {
             _isPlayerInRange = true;
+            InteractionPromptUI.ShowPrompt(this, transform, _collider2D, _cachedPromptLabel, interactKey);
+        }
+    }
+
+    private void OnTriggerStay2D(Collider2D collision)
+    {
+        // Phòng trường hợp phòng vừa bật SetActive(true) khi nhân vật đang đứng sẵn trong vùng cửa
+        if (!_isPlayerInRange && IsPlayerCollider(collision))
+        {
+            _isPlayerInRange = true;
+            InteractionPromptUI.ShowPrompt(this, transform, _collider2D, _cachedPromptLabel, interactKey);
         }
     }
 
     private void OnTriggerExit2D(Collider2D collision)
     {
-        if (collision.CompareTag("Player"))
+        if (IsPlayerCollider(collision))
         {
             _isPlayerInRange = false;
+            InteractionPromptUI.HidePrompt(this);
+        }
+    }
+
+    private static bool IsPlayerCollider(Collider2D collision)
+    {
+        if (collision == null) return false;
+        return collision.CompareTag("Player") || collision.GetComponent<PlayerController>() != null;
+    }
+
+    /// <summary>Suy ra nhãn hiển thị tiếng Việt gọn gàng cho cửa dựa trên customPromptLabel hoặc targetRoomId.</summary>
+    private string ResolvePromptLabel()
+    {
+        if (!string.IsNullOrWhiteSpace(customPromptLabel))
+        {
+            return customPromptLabel.Trim();
+        }
+
+        if (string.IsNullOrWhiteSpace(targetRoomId))
+        {
+            return "Mở cửa";
+        }
+
+        switch (targetRoomId)
+        {
+            case "Ch1_SanhChinh":   return "Sang Sảnh Chính";
+            case "Ch1_PhongNgu":    return "Sang Phòng Ngủ";
+            case "Ch1_HanhLang":    return "Sang Hành Lang";
+            case "Ch1_PhongKho":    return "Sang Phòng Kho";
+            case "Ch1_PhongCoChu":  return "Sang Phòng Cô Chủ";
+            case "Ch1_PhongYTe":    return "Sang Phòng Y Tế";
+            case "Ch1_TramDungChan": return "Ra Trạm Dừng Chân";
+            case "Ch1_BoSuoi":      return "Ra Bờ Suối";
+            default:                return $"Sang {targetRoomId}";
         }
     }
 
@@ -204,6 +301,11 @@ public class RoomDoor : MonoBehaviour
         }
 
         if (MedicineCabinetUIController.Instance != null && MedicineCabinetUIController.Instance.IsOpen)
+        {
+            return false;
+        }
+
+        if (LightboxClueUIController.Instance != null && LightboxClueUIController.Instance.IsOpen)
         {
             return false;
         }
@@ -339,20 +441,7 @@ public class RoomDoor : MonoBehaviour
 
     private bool WasInteractKeyPressed()
     {
-#if ENABLE_INPUT_SYSTEM
-        Keyboard keyboard = Keyboard.current;
-        if (keyboard != null && interactKey == KeyCode.E && keyboard.eKey.wasPressedThisFrame)
-        {
-            return true;
-        }
-#endif
-#if ENABLE_LEGACY_INPUT_MANAGER
-        if (Input.GetKeyDown(interactKey))
-        {
-            return true;
-        }
-#endif
-        return false;
+        return PCInputBindings.WasInteractKeyPressed();
     }
 
     private bool IsRequiredPuzzleSatisfied()

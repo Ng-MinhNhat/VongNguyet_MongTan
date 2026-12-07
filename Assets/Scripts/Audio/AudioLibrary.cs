@@ -25,9 +25,17 @@ public class AudioEntry
     [Tooltip("Lặp lại vô hạn (áp dụng cho BGM/Ambience).")]
     public bool loop = true;
 
-    [Tooltip("Biên độ ngẫu nhiên cao độ riêng cho SFX này (0 = dùng pitchJitter mặc định khi gọi PlaySFX).")]
+    [Tooltip("Biên độ ngẫu nhiên cao độ riêng cho SFX này (0 = dùng pitchMin/pitchMax hoặc pitchJitter mặc định).")]
     [Range(0f, 0.3f)]
     public float pitchVariance = 0f;
+
+    [Tooltip("Cao độ nhỏ nhất cho biến thiên pitch SFX (mặc định 1.0 = không đổi).")]
+    [Range(0.5f, 2f)]
+    public float pitchMin = 1f;
+
+    [Tooltip("Cao độ lớn nhất cho biến thiên pitch SFX (mặc định 1.0 = không đổi).")]
+    [Range(0.5f, 2f)]
+    public float pitchMax = 1f;
 }
 
 /// <summary>
@@ -77,10 +85,24 @@ public class AudioLibrary : ScriptableObject
         _isLookupBuilt = true;
     }
 
+    /// <summary>Khởi tạo bảng tra cứu O(1) (tên gọi chuẩn mở rộng, chuyển tiếp sang BuildLookup()).</summary>
+    public void Initialize()
+    {
+        BuildLookup();
+    }
+
     /// <summary>Tên gọi tương thích ngược với bản cũ — chuyển tiếp thẳng sang BuildLookup().</summary>
     public void BuildCache()
     {
         BuildLookup();
+    }
+
+    /// <summary>Tra cứu tổng quát O(1) theo key trên cả 3 bảng BGM, Ambience và SFX.</summary>
+    public bool TryGetEntry(string key, out AudioEntry entry)
+    {
+        if (TryGetBgm(key, out entry)) return true;
+        if (TryGetAmbience(key, out entry)) return true;
+        return TryGetSfx(key, out entry);
     }
 
     /// <summary>Tra cứu O(1) một bản nhạc nền theo key.</summary>

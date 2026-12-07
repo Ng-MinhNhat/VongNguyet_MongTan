@@ -14,6 +14,19 @@ using UnityEngine.InputSystem;
 /// </summary>
 public class MainMenuController : MonoBehaviour
 {
+    private enum ConfirmDialogMode
+    {
+        None,
+        NewGameOverwrite,
+        ContinueAfterTrueEnding
+    }
+
+    private const string DefaultNewGameConfirmMessage = "Bắt đầu chơi mới sẽ xóa tiến độ đã lưu.\nBạn có chắc chắn muốn tiếp tục?";
+    private const string TrueEndingContinueConfirmMessage = "Bạn đã hoàn thành trò chơi. Bạn có muốn quay lại ngay trước điểm rẽ nhánh để khám phá kết thúc khác không?";
+    private const string DefaultNewGameYesLabel = "ĐỒNG Ý";
+    private const string DefaultNewGameNoLabel = "HỦY";
+    private const string TrueEndingContinueYesLabel = "Có";
+    private const string TrueEndingContinueNoLabel = "Không";
     [Header("Cấu hình Scene Gameplay")]
     [Tooltip("Tên Scene gameplay sẽ nạp khi bấm Tiếp tục hoặc Chơi mới (phải được thêm vào Build Settings).")]
     [SerializeField] private string gameplaySceneName = "SampleScene";
@@ -34,15 +47,41 @@ public class MainMenuController : MonoBehaviour
     [Tooltip("Nếu bật (true): ẩn hẳn nút Tiếp tục khi chưa có file Save. Nếu tắt (false): giữ nút nhưng làm mờ interactable = false.")]
     [SerializeField] private bool hideContinueWhenNoSave = false;
 
-    [Header("Popup xác nhận Chơi mới (Khi đã có Save)")]
-    [Tooltip("Panel xác nhận ghi đè tiến độ cũ (mặc định ẩn khi khởi động).")]
+    [Header("Màu chữ trạng thái nút Tiếp tục (Detention Theme)")]
+    [Tooltip("Chữ nút Tiếp tục (để trống sẽ tự cache 1 lần từ continueButton trong Awake).")]
+    [SerializeField] private TMP_Text continueButtonLabel;
+
+    [Tooltip("Màu chữ nút Tiếp tục khi có file Save hợp lệ (#EAE0CC).")]
+    [SerializeField] private Color enabledContinueTextColor = new Color(0.91764706f, 0.8784314f, 0.8f, 1f);
+
+    [Tooltip("Màu chữ mờ cho nút Tiếp tục khi chưa có file Save (#A89F8F).")]
+    [SerializeField] private Color disabledContinueTextColor = new Color(0.65882355f, 0.62352943f, 0.56078434f, 1f);
+
+    [Header("Bảng Cài đặt trực tiếp (Dự phòng nếu không dùng SettingsUIController)")]
+    [Tooltip("Panel Cài đặt âm thanh gắn AudioSettingsSliderBinder (tùy chọn).")]
+    [SerializeField] private GameObject settingsPanel;
+
+    [Tooltip("Nút Đóng cho settingsPanel trực tiếp (tùy chọn).")]
+    [SerializeField] private Button settingsCloseButton;
+
+    [Header("Popup xác nhận dùng chung (Chơi mới & Chơi tiếp sau True Ending)")]
+    [Tooltip("Panel xác nhận (mặc định ẩn khi khởi động, có nền mờ chặn click phía sau).")]
     [SerializeField] private GameObject confirmNewGamePanel;
 
-    [Tooltip("Nút Đồng ý xóa tiến độ cũ và bắt đầu Chơi mới.")]
+    [Tooltip("Nút Đồng ý / Có trên Popup xác nhận.")]
     [SerializeField] private Button confirmYesButton;
 
-    [Tooltip("Nút Hủy để đóng Popup xác nhận.")]
+    [Tooltip("Nút Hủy / Không trên Popup xác nhận.")]
     [SerializeField] private Button confirmNoButton;
+
+    [Tooltip("Nội dung thông báo của Popup xác nhận (để trống sẽ tự cache từ ConfirmNewGamePanel trong Awake).")]
+    [SerializeField] private TMP_Text confirmMessageText;
+
+    [Tooltip("Nhãn nút Đồng ý / Có (để trống sẽ tự cache từ confirmYesButton trong Awake).")]
+    [SerializeField] private TMP_Text confirmYesButtonLabel;
+
+    [Tooltip("Nhãn nút Hủy / Không (để trống sẽ tự cache từ confirmNoButton trong Awake).")]
+    [SerializeField] private TMP_Text confirmNoButtonLabel;
 
     [Header("Hiệu ứng Fade chuyển Scene (Tùy chọn)")]
     [Tooltip("CanvasGroup tấm màn đen phủ toàn màn hình để Fade trước khi nạp Scene gameplay.")]
@@ -59,19 +98,35 @@ public class MainMenuController : MonoBehaviour
     private bool _isTransitioning;
     private Coroutine _transitionCoroutine;
     private bool _areListenersRegistered;
+    private ConfirmDialogMode _activeConfirmMode = ConfirmDialogMode.None;
+    private string _cachedNewGameConfirmMessage = DefaultNewGameConfirmMessage;
+    private string _cachedNewGameYesLabel = DefaultNewGameYesLabel;
+    private string _cachedNewGameNoLabel = DefaultNewGameNoLabel;
 
     private void Awake()
     {
         // Chốt chặn dự phòng: luôn khôi phục Time.timeScale = 1 khi quay về MainMenu từ Gameplay
         Time.timeScale = 1f;
 
+        // Cache nhãn nút Tiếp tục và các chữ Popup xác nhận 1 lần duy nhất trong Awake()
+        if (continueButtonLabel == null && continueButton != null)
+        {
+            continueButtonLabel = continueButton.GetComponentInChildren<TMP_Text>(true);
+        }
+
+        CacheConfirmDialogTextsOnce();
+
         RegisterButtonListeners();
-        SetGameObjectActiveSafe(confirmNewGamePanel, false);
+        CloseConfirmDialog();
+        SetGameObjectActiveSafe(settingsPanel, false);
         ResetFadeImmediate();
     }
 
     private void Start()
     {
+        // Đảm bảo Time.timeScale luôn = 1f khi vào MainMenu (chống đóng băng nếu thoát từ PauseCanvas)
+        Time.timeScale = 1f;
+
         RefreshContinueButtonState();
 
         if (versionText != null)
@@ -81,9 +136,11 @@ public class MainMenuController : MonoBehaviour
 
         if (AudioManager.Instance != null)
         {
-            // Màn hình chính chỉ phát nhạc nền chủ đề, tắt hẳn Ambience mưa/gió cũ khi quay về từ Gameplay
+            // Màn hình chính chỉ phát BGM_MainMenu, tắt sạch mọi Ambience còn sót (mưa, máy đo nhịp tim bệnh viện...)
+            AudioManager.Instance.StopAmbience(0.4f);
+            AudioManager.Instance.StopAmbient(0.4f);
+            AudioManager.Instance.SetAmbienceSceneScale(1f, 0f);
             AudioManager.Instance.PlayBGM(AudioKeys.BGM_MainMenu);
-            AudioManager.Instance.StopAmbience(0.5f);
         }
     }
 
@@ -118,6 +175,16 @@ public class MainMenuController : MonoBehaviour
             return;
         }
 
+        // Cho phép bấm Escape để đóng settingsPanel trực tiếp nếu đang mở
+        if (!_isTransitioning && settingsPanel != null && settingsPanel.activeSelf)
+        {
+            if (WasEscapeKeyPressed())
+            {
+                SetGameObjectActiveSafe(settingsPanel, false);
+            }
+            return;
+        }
+
         // Chỉ lắng nghe phím Escape để đóng Popup xác nhận khi Popup đang mở và chưa bắt đầu chuyển Scene
         if (_isTransitioning || confirmNewGamePanel == null || !confirmNewGamePanel.activeSelf)
         {
@@ -126,7 +193,7 @@ public class MainMenuController : MonoBehaviour
 
         if (WasEscapeKeyPressed())
         {
-            SetGameObjectActiveSafe(confirmNewGamePanel, false);
+            CloseConfirmDialog();
         }
     }
 
@@ -151,6 +218,12 @@ public class MainMenuController : MonoBehaviour
             SetGameObjectActiveSafe(continueButton.gameObject, true);
             continueButton.interactable = hasSave;
         }
+
+        // Làm mờ chữ nút Tiếp tục theo textMutedColor khi chưa có file lưu
+        if (continueButtonLabel != null)
+        {
+            continueButtonLabel.color = hasSave ? enabledContinueTextColor : disabledContinueTextColor;
+        }
     }
 
     private void OnContinueClicked()
@@ -164,6 +237,18 @@ public class MainMenuController : MonoBehaviour
 
         PlayUiClickSfx();
 
+        // Nếu người chơi đã hoàn thành True Ending -> hiện hộp thoại xác nhận quay lại ngay trước điểm rẽ nhánh
+        if (GameStateManager.HasCompletedTrueEndingInSaveFile() && confirmNewGamePanel != null)
+        {
+            OpenConfirmDialog(ConfirmDialogMode.ContinueAfterTrueEnding);
+            return;
+        }
+
+        StartContinueFromSave();
+    }
+
+    private void StartContinueFromSave()
+    {
         if (!ValidateGameplaySceneInBuildSettings())
         {
             return;
@@ -185,7 +270,7 @@ public class MainMenuController : MonoBehaviour
         // Nếu đã có file Save và có gán Popup xác nhận -> hỏi xác nhận trước, CHƯA xóa file Save ở bước này
         if (GameStateManager.HasSaveFile() && confirmNewGamePanel != null)
         {
-            SetGameObjectActiveSafe(confirmNewGamePanel, true);
+            OpenConfirmDialog(ConfirmDialogMode.NewGameOverwrite);
             return;
         }
 
@@ -204,6 +289,13 @@ public class MainMenuController : MonoBehaviour
         if (SettingsUIController.Instance != null)
         {
             SettingsUIController.Instance.Open();
+            return;
+        }
+
+        // Fallback dùng settingsPanel gắn trực tiếp AudioSettingsSliderBinder nếu Scene không có SettingsUIController
+        if (settingsPanel != null)
+        {
+            SetGameObjectActiveSafe(settingsPanel, !settingsPanel.activeSelf);
         }
     }
 
@@ -215,7 +307,15 @@ public class MainMenuController : MonoBehaviour
         }
 
         PlayUiClickSfx();
-        SetGameObjectActiveSafe(confirmNewGamePanel, false);
+
+        ConfirmDialogMode mode = _activeConfirmMode;
+        CloseConfirmDialog();
+
+        if (mode == ConfirmDialogMode.ContinueAfterTrueEnding)
+        {
+            StartContinueFromSave();
+            return;
+        }
 
         // CHƯA xóa file Save cũ ở đây: nếu người chơi đổi ý bấm Hủy / Escape tại Popup nhập tên,
         // tiến độ Save cũ của họ vẫn được bảo toàn nguyên vẹn
@@ -230,7 +330,109 @@ public class MainMenuController : MonoBehaviour
         }
 
         PlayUiClickSfx();
+        CloseConfirmDialog();
+    }
+
+    private void OpenConfirmDialog(ConfirmDialogMode mode)
+    {
+        _activeConfirmMode = mode;
+
+        if (mode == ConfirmDialogMode.ContinueAfterTrueEnding)
+        {
+            ApplyConfirmDialogTexts(
+                TrueEndingContinueConfirmMessage,
+                TrueEndingContinueYesLabel,
+                TrueEndingContinueNoLabel
+            );
+        }
+        else
+        {
+            ApplyConfirmDialogTexts(
+                _cachedNewGameConfirmMessage,
+                _cachedNewGameYesLabel,
+                _cachedNewGameNoLabel
+            );
+        }
+
+        SetGameObjectActiveSafe(confirmNewGamePanel, true);
+    }
+
+    private void CloseConfirmDialog()
+    {
+        _activeConfirmMode = ConfirmDialogMode.None;
         SetGameObjectActiveSafe(confirmNewGamePanel, false);
+    }
+
+    private void CacheConfirmDialogTextsOnce()
+    {
+        if (confirmYesButtonLabel == null && confirmYesButton != null)
+        {
+            confirmYesButtonLabel = confirmYesButton.GetComponentInChildren<TMP_Text>(true);
+        }
+
+        if (confirmNoButtonLabel == null && confirmNoButton != null)
+        {
+            confirmNoButtonLabel = confirmNoButton.GetComponentInChildren<TMP_Text>(true);
+        }
+
+        if (confirmMessageText == null && confirmNewGamePanel != null)
+        {
+            Transform msgTransform = confirmNewGamePanel.transform.Find("ConfirmDialog/ConfirmMessageText");
+            if (msgTransform != null)
+            {
+                confirmMessageText = msgTransform.GetComponent<TMP_Text>();
+            }
+
+            if (confirmMessageText == null)
+            {
+                TMP_Text[] texts = confirmNewGamePanel.GetComponentsInChildren<TMP_Text>(true);
+                for (int i = 0; i < texts.Length; i++)
+                {
+                    if (texts[i] != null && texts[i] != confirmYesButtonLabel && texts[i] != confirmNoButtonLabel)
+                    {
+                        confirmMessageText = texts[i];
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (confirmMessageText != null && !string.IsNullOrWhiteSpace(confirmMessageText.text))
+        {
+            _cachedNewGameConfirmMessage = confirmMessageText.text;
+        }
+
+        if (confirmYesButtonLabel != null && !string.IsNullOrWhiteSpace(confirmYesButtonLabel.text))
+        {
+            _cachedNewGameYesLabel = confirmYesButtonLabel.text;
+        }
+
+        if (confirmNoButtonLabel != null && !string.IsNullOrWhiteSpace(confirmNoButtonLabel.text))
+        {
+            _cachedNewGameNoLabel = confirmNoButtonLabel.text;
+        }
+    }
+
+    private void ApplyConfirmDialogTexts(string message, string yesLabel, string noLabel)
+    {
+        if (confirmMessageText != null)
+        {
+            confirmMessageText.enableAutoSizing = true;
+            confirmMessageText.fontSizeMin = 18f;
+            confirmMessageText.fontSizeMax = 26f;
+            confirmMessageText.textWrappingMode = TextWrappingModes.Normal;
+            confirmMessageText.text = message;
+        }
+
+        if (confirmYesButtonLabel != null)
+        {
+            confirmYesButtonLabel.text = yesLabel;
+        }
+
+        if (confirmNoButtonLabel != null)
+        {
+            confirmNoButtonLabel.text = noLabel;
+        }
     }
 
     private void OpenNameInputOrStartNewGame()
@@ -258,9 +460,22 @@ public class MainMenuController : MonoBehaviour
             return;
         }
 
-        // Chỉ lưu tên nhân vật mới và xóa file Save cũ tại thời điểm người chơi thực sự bấm "BẮT ĐẦU"
+        // Chỉ lưu tên nhân vật mới và dọn sạch toàn bộ cờ cốt truyện + túi đồ cũ trong bộ nhớ lẫn ổ đĩa khi bấm Chơi mới
         PlayerProfile.SetDisplayName(playerName, true);
-        GameStateManager.DeleteSaveFileStatic();
+        if (GameStateManager.Instance != null)
+        {
+            GameStateManager.Instance.ResetSaveData(deleteLocalFile: true);
+        }
+        else
+        {
+            GameStateManager.DeleteSaveFileStatic();
+        }
+
+        if (InventoryManager.Instance != null)
+        {
+            InventoryManager.Instance.ClearInventory();
+        }
+
         GameSessionLaunchContext.SetPendingLaunchMode(SessionLaunchMode.NewGame);
         BeginSceneTransition();
     }
@@ -374,6 +589,7 @@ public class MainMenuController : MonoBehaviour
         if (quitButton != null) quitButton.onClick.AddListener(OnQuitClicked);
         if (confirmYesButton != null) confirmYesButton.onClick.AddListener(OnConfirmNewGameYesClicked);
         if (confirmNoButton != null) confirmNoButton.onClick.AddListener(OnConfirmNewGameNoClicked);
+        if (settingsCloseButton != null) settingsCloseButton.onClick.AddListener(OnSettingsCloseClicked);
 
         _areListenersRegistered = true;
     }
@@ -391,6 +607,7 @@ public class MainMenuController : MonoBehaviour
         if (quitButton != null) quitButton.onClick.RemoveListener(OnQuitClicked);
         if (confirmYesButton != null) confirmYesButton.onClick.RemoveListener(OnConfirmNewGameYesClicked);
         if (confirmNoButton != null) confirmNoButton.onClick.RemoveListener(OnConfirmNewGameNoClicked);
+        if (settingsCloseButton != null) settingsCloseButton.onClick.RemoveListener(OnSettingsCloseClicked);
 
         _areListenersRegistered = false;
     }
@@ -403,6 +620,12 @@ public class MainMenuController : MonoBehaviour
         if (quitButton != null) quitButton.interactable = interactable;
         if (confirmYesButton != null) confirmYesButton.interactable = interactable;
         if (confirmNoButton != null) confirmNoButton.interactable = interactable;
+    }
+
+    private void OnSettingsCloseClicked()
+    {
+        PlayUiClickSfx();
+        SetGameObjectActiveSafe(settingsPanel, false);
     }
 
     private static void PlayUiClickSfx()

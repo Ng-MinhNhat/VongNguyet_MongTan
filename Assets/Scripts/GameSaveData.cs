@@ -41,8 +41,10 @@ public class GameSaveData
     public const string Puzzle_03_GirlCured = "Puzzle_03_GirlCured";
     public const string Puzzle_04_RadioFixed = "Puzzle_04_RadioFixed";
 
-    // ---- Biến rẽ nhánh ----
+    // ---- Biến rẽ nhánh & Trạng thái hoàn thành ----
     public const string Branch_Helped_Little_Girl = "Branch_Helped_Little_Girl";
+    public bool hasPlayedPrologue = false;
+    public bool hasCompletedTrueEnding = false;
 
     // ---- Siêu dữ liệu Cloud-ready & Phiên bản ----
     public int schemaVersion = 1;
