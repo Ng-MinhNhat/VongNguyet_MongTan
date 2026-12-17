@@ -23,11 +23,15 @@ public static class GameSessionLaunchContext
 {
     private static SessionLaunchMode _pendingMode = SessionLaunchMode.EditorDefault;
 
+    /// <summary>Chế độ khởi chạy gần nhất vừa được GameStateManager tiêu thụ (dùng phân biệt NewGame vs ContinueSave).</summary>
+    public static SessionLaunchMode LastConsumedLaunchMode { get; private set; } = SessionLaunchMode.EditorDefault;
+
     // Reset biến tĩnh khi bật tắt Play Mode không Domain Reload trong Unity 6 Editor
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStaticState()
     {
         _pendingMode = SessionLaunchMode.EditorDefault;
+        LastConsumedLaunchMode = SessionLaunchMode.EditorDefault;
     }
 
     /// <summary>Đặt chế độ khởi chạy sẽ được tiêu thụ bởi GameStateManager khi Scene gameplay tải xong.</summary>
@@ -42,6 +46,7 @@ public static class GameSessionLaunchContext
     public static SessionLaunchMode ConsumePendingLaunchMode()
     {
         SessionLaunchMode mode = _pendingMode;
+        LastConsumedLaunchMode = mode;
         _pendingMode = SessionLaunchMode.EditorDefault;
         return mode;
     }

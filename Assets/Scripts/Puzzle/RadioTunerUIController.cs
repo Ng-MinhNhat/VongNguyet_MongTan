@@ -810,19 +810,6 @@ public class RadioTunerUIController : MonoBehaviour
 
     private static bool WasEscapeKeyPressed()
     {
-#if ENABLE_INPUT_SYSTEM
-        Keyboard keyboard = Keyboard.current;
-        if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
-        {
-            return true;
-        }
-#endif
-#if ENABLE_LEGACY_INPUT_MANAGER
-        if (Input.GetKeyDown(KeyCode.Escape))
-        {
-            return true;
-        }
-#endif
-        return false;
+        return PCInputBindings.WasCancelPauseKeyPressed();
     }
 }

@@ -22,6 +22,9 @@ public class PauseMenuController : MonoBehaviour
     /// <summary>Trạng thái game hiện đang bị tạm dừng bởi Pause Menu hay không.</summary>
     public bool IsPaused { get; private set; }
 
+    /// <summary>Trạng thái bảng Phím tắt (ShortcutsPanel) bên trong Pause Menu có đang mở hay không.</summary>
+    public bool IsShortcutsOpen { get; private set; }
+
     [Header("Thành phần giao diện Pause (uGUI & TextMeshPro)")]
     [Tooltip("Panel gốc chứa toàn bộ menu Tạm dừng (ẩn mặc định khi khởi động; đặt tách khỏi GameObject gắn script này).")]
     [SerializeField] private GameObject pausePanelRoot;
@@ -38,8 +41,21 @@ public class PauseMenuController : MonoBehaviour
     [Tooltip("Nút mở bảng Cài đặt âm thanh ngay trong menu Tạm dừng.")]
     [SerializeField] private Button settingsButton;
 
+    [Tooltip("Nút mở bảng Phím tắt PC (tự ẩn trên Mobile).")]
+    [SerializeField] private Button shortcutsButton;
+
     [Tooltip("Nút quay về màn hình Main Menu.")]
     [SerializeField] private Button mainMenuButton;
+
+    [Header("Bảng con Phím tắt (ShortcutsPanel)")]
+    [Tooltip("Khung nút chính của menu Tạm dừng (PauseWindow) — ẩn tạm khi mở ShortcutsPanel.")]
+    [SerializeField] private GameObject pauseMainWindow;
+
+    [Tooltip("Bảng con hiển thị danh sách phím tắt PC (ẩn mặc định).")]
+    [SerializeField] private GameObject shortcutsPanel;
+
+    [Tooltip("Nút QUAY LẠI bên dưới ShortcutsPanel để đóng bảng Phím tắt và hiện lại bảng Tạm dừng.")]
+    [SerializeField] private Button shortcutsBackButton;
 
     [Tooltip("Văn bản TextMeshPro hiển thị thông báo ngắn (VD: Đã lưu tiến độ!) khi người chơi bấm Lưu game.")]
     [SerializeField] private TMP_Text feedbackText;
@@ -125,6 +141,13 @@ public class PauseMenuController : MonoBehaviour
             }
         }
 
+        // Ưu tiên đóng bảng con PHÍM TẮT (ShortcutsPanel) quay về bảng TẠM DỪNG — tuyệt đối không thoát Pause cùng frame
+        if (IsPaused && IsShortcutsOpen)
+        {
+            CloseShortcuts();
+            return;
+        }
+
         // Nếu đang Pause -> bấm Escape lần nữa để tiếp tục chơi
         if (IsPaused)
         {
@@ -164,6 +187,7 @@ public class PauseMenuController : MonoBehaviour
 
         StopFeedbackCoroutine();
         HideFeedbackText();
+        ResetShortcutsPanelState();
 
         IsPaused = true;
         SetGameObjectActiveSafe(pausePanelRoot, true);
@@ -180,6 +204,9 @@ public class PauseMenuController : MonoBehaviour
         {
             SettingsUIController.Instance.Close();
         }
+
+        // Luôn reset bảng con Phím tắt về trạng thái đóng để lần mở Pause kế tiếp hiện đúng bảng TẠM DỪNG
+        ResetShortcutsPanelState();
 
         // Lưu cấu hình âm lượng nếu người chơi vừa chỉnh trực tiếp Slider ngay trong bảng Pause
         AudioManager.Instance?.SaveSettings();
@@ -228,6 +255,59 @@ public class PauseMenuController : MonoBehaviour
         {
             SettingsUIController.Instance.Open();
         }
+    }
+
+    /// <summary>Mở bảng con Phím tắt (ShortcutsPanel) và ẩn tạm khung nút chính TẠM DỪNG.</summary>
+    public void OpenShortcuts()
+    {
+        if (!IsPaused || shortcutsPanel == null)
+        {
+            return;
+        }
+
+        PlayUiClickSfx();
+        IsShortcutsOpen = true;
+        SetGameObjectActiveSafe(ResolvePauseMainWindow(), false);
+        SetGameObjectActiveSafe(shortcutsPanel, true);
+    }
+
+    /// <summary>Đóng bảng con Phím tắt (ShortcutsPanel) và hiện lại khung nút chính TẠM DỪNG.</summary>
+    public void CloseShortcuts()
+    {
+        if (!IsShortcutsOpen)
+        {
+            return;
+        }
+
+        PlayUiClickSfx();
+        ResetShortcutsPanelState();
+    }
+
+    private void ResetShortcutsPanelState()
+    {
+        IsShortcutsOpen = false;
+        SetGameObjectActiveSafe(shortcutsPanel, false);
+        SetGameObjectActiveSafe(ResolvePauseMainWindow(), true);
+    }
+
+    private GameObject ResolvePauseMainWindow()
+    {
+        if (pauseMainWindow != null)
+        {
+            return pauseMainWindow;
+        }
+
+        if (pausePanelRoot != null)
+        {
+            Transform win = pausePanelRoot.transform.Find("PauseWindow");
+            if (win != null)
+            {
+                pauseMainWindow = win.gameObject;
+                return pauseMainWindow;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Lưu tiến độ thủ công và hiện thông báo phản hồi bằng Time.unscaledDeltaTime (hoạt động khi timeScale = 0).</summary>
@@ -304,6 +384,11 @@ public class PauseMenuController : MonoBehaviour
         }
 
         if (StoryCardUIController.Instance != null && StoryCardUIController.Instance.IsShowing)
+        {
+            return true;
+        }
+
+        if (NewGameControlsOverlay.IsAnyOpen)
         {
             return true;
         }
@@ -406,10 +491,14 @@ public class PauseMenuController : MonoBehaviour
             return;
         }
 
-        bool isTransitioning = RoomTransitionManager.Instance != null && RoomTransitionManager.Instance.IsTransitioning;
+        bool isTransitioning = RoomTransitionManager.Instance != null
+                               && (RoomTransitionManager.Instance.IsTransitioning || RoomTransitionManager.Instance.IsScreenBlack);
         bool isStoryCardShowing = StoryCardUIController.Instance != null && StoryCardUIController.Instance.IsShowing;
-        bool isVideoPlaying = CutsceneVideoManager.Instance != null && CutsceneVideoManager.Instance.IsPlaying;
-        bool shouldShow = !IsPaused && !isTransitioning && !isStoryCardShowing && !isVideoPlaying;
+        bool isVideoPlaying = (CutsceneVideoManager.Instance != null && CutsceneVideoManager.Instance.IsPlaying)
+                              || (VideoCutsceneController.Instance != null && VideoCutsceneController.Instance.IsPlaying);
+        bool isCutsceneLocked = GameStateManager.Instance != null && GameStateManager.Instance.CurrentState != GameState.FreeRoam;
+        bool isOverlayOpen = NewGameControlsOverlay.IsAnyOpen;
+        bool shouldShow = !IsPaused && !isTransitioning && !isStoryCardShowing && !isVideoPlaying && !isCutsceneLocked && !isOverlayOpen;
         SetGameObjectActiveSafe(hudPauseButton.gameObject, shouldShow);
     }
 
@@ -426,6 +515,8 @@ public class PauseMenuController : MonoBehaviour
         if (resumeButton != null) resumeButton.onClick.AddListener(HandleResumeButtonClicked);
         if (saveButton != null) saveButton.onClick.AddListener(SaveGameManual);
         if (settingsButton != null) settingsButton.onClick.AddListener(OpenSettings);
+        if (shortcutsButton != null) shortcutsButton.onClick.AddListener(OpenShortcuts);
+        if (shortcutsBackButton != null) shortcutsBackButton.onClick.AddListener(CloseShortcuts);
         if (mainMenuButton != null) mainMenuButton.onClick.AddListener(HandleMainMenuButtonClicked);
 
         _areListenersRegistered = true;
@@ -442,6 +533,8 @@ public class PauseMenuController : MonoBehaviour
         if (resumeButton != null) resumeButton.onClick.RemoveListener(HandleResumeButtonClicked);
         if (saveButton != null) saveButton.onClick.RemoveListener(SaveGameManual);
         if (settingsButton != null) settingsButton.onClick.RemoveListener(OpenSettings);
+        if (shortcutsButton != null) shortcutsButton.onClick.RemoveListener(OpenShortcuts);
+        if (shortcutsBackButton != null) shortcutsBackButton.onClick.RemoveListener(CloseShortcuts);
         if (mainMenuButton != null) mainMenuButton.onClick.RemoveListener(HandleMainMenuButtonClicked);
 
         _areListenersRegistered = false;
@@ -478,9 +571,28 @@ public class PauseMenuController : MonoBehaviour
         // Chốt bảo hiểm khi khởi tạo SampleScene: luôn mở khóa Time.timeScale = 1f và đưa Pause về trạng thái sẵn sàng
         Time.timeScale = 1f;
         IsPaused = false;
+        ResetShortcutsPanelState();
+        ApplyShortcutsPlatformVisibility();
         SetGameObjectActiveSafe(pausePanelRoot, false);
         HideFeedbackText();
         UpdateHudPauseButtonVisibility();
+    }
+
+    private void ApplyShortcutsPlatformVisibility()
+    {
+        if (shortcutsButton == null)
+        {
+            return;
+        }
+
+#if UNITY_ANDROID || UNITY_IOS
+        SetGameObjectActiveSafe(shortcutsButton.gameObject, false);
+#else
+        if (Application.isMobilePlatform)
+        {
+            SetGameObjectActiveSafe(shortcutsButton.gameObject, false);
+        }
+#endif
     }
 
     private void HideFeedbackText()

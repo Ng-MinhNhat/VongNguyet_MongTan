@@ -38,6 +38,9 @@ public class RadioInteractable : MonoBehaviour
     [Tooltip("Cho phép click chuột (PC) hoặc chạm trực tiếp (Mobile) lên Collider2D của chiếc radio.")]
     [SerializeField] private bool allowDirectClickOrTouch = true;
 
+    [Tooltip("Tầm tương tác tối đa (World Units) tính từ MainCharacter tới điểm gần nhất trên Collider2D của chiếc radio.")]
+    [SerializeField] private float maxInteractDistance = InteractionRangeUtility.DefaultMaxInteractDistance;
+
     [Header("Nhãn gợi ý nổi & Ẩn Placeholder")]
     [Tooltip("Nội dung hiển thị trên nhãn [E] nổi.")]
     [SerializeField] private string promptLabel = "Kiểm tra Radio cũ";
@@ -64,7 +67,16 @@ public class RadioInteractable : MonoBehaviour
 
         _spriteRenderer = GetComponent<SpriteRenderer>();
         _cachedMainCamera = Camera.main;
-        InteractionPromptUI.ApplyPlaceholderVisualAlpha(_spriteRenderer, hidePlaceholderVisual);
+        if (hidePlaceholderVisual)
+        {
+            InteractionPromptUI.ApplyPlaceholderVisualAlpha(_spriteRenderer, true);
+        }
+        else if (_spriteRenderer != null && _spriteRenderer.sprite != null && _spriteRenderer.color.a <= 0.001f)
+        {
+            Color c = _spriteRenderer.color;
+            c.a = 1f;
+            _spriteRenderer.color = c;
+        }
     }
 
     private void OnValidate()
@@ -123,7 +135,10 @@ public class RadioInteractable : MonoBehaviour
         Vector3 worldPoint = _cachedMainCamera.ScreenToWorldPoint(new Vector3(screenPosition.x, screenPosition.y, cameraDepth));
         if (_collider2D.OverlapPoint(worldPoint))
         {
-            TryInteract();
+            if (InteractionRangeUtility.CheckRangeOrNotifyTooFar(this, maxInteractDistance, _isPlayerInRange))
+            {
+                TryInteract();
+            }
         }
     }
 

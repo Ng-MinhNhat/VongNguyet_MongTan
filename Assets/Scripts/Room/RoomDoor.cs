@@ -28,6 +28,9 @@ public class RoomDoor : MonoBehaviour
     [Tooltip("Cho phép người chơi click chuột (PC) hoặc chạm trực tiếp (Mobile) lên Collider2D của cửa.")]
     [SerializeField] private bool allowDirectClickOrTouch = true;
 
+    [Tooltip("Tầm tương tác tối đa (World Units) tính từ MainCharacter tới điểm gần nhất trên Collider2D của cửa.")]
+    [SerializeField] private float maxInteractDistance = InteractionRangeUtility.DefaultMaxInteractDistance;
+
     [Header("Điều kiện mở khóa (Tùy chọn)")]
     [Tooltip("Mã puzzleId trong GameStateManager phải được giải trước mới cho đi qua. Để trống nếu cửa mở tự do.")]
     [SerializeField] private string requiredSolvedPuzzleId = string.Empty;
@@ -170,7 +173,10 @@ public class RoomDoor : MonoBehaviour
         // Dùng Collider2D.OverlapPoint để tránh bị CinemachineConfiner2D che mất raycast
         if (_collider2D.OverlapPoint(worldPoint))
         {
-            TryEnterDoor();
+            if (InteractionRangeUtility.CheckRangeOrNotifyTooFar(this, maxInteractDistance, _isPlayerInRange))
+            {
+                TryEnterDoor();
+            }
         }
     }
 

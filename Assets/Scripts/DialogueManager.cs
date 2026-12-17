@@ -7,6 +7,9 @@ using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using VongNguyet.VN;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
 /// <summary>
 /// Điều khiển hội thoại Visual Novel đọc từ JSON (Singleton).
@@ -19,6 +22,7 @@ public class DialogueManager : MonoBehaviour
 
     // Sự kiện để các hệ thống khác (Audio, Camera, Cutscene, Quest, Chapter1Director...) lắng nghe
     public event Action<string> OnDialogueStarted;
+    public event Action<string, int, DialogueLine> OnDialogueLineDisplayed;
     public event Action OnDialogueEnded;
     /// <summary>Phát sau khi phiên hội thoại đã đóng hoàn toàn (truyền dialogueID vừa kết thúc).</summary>
     public event Action<string> OnDialogueSequenceEnded;
@@ -103,10 +107,51 @@ public class DialogueManager : MonoBehaviour
         public Button button;
         public TMP_Text label;
         public RectTransform rectTransform;
+        public Image backgroundImage;
+        public Outline outline;
+        public Color defaultBgColor;
+        public Color defaultOutlineColor;
+        public Color defaultTextColor;
+        public string baseText;
         public DialogueChoice boundChoice;
     }
 
+    // Relay gọn nhẹ bắt IPointerEnterHandler để đồng bộ Hover chuột PC với selectedChoiceIndex (0-GC)
+    private sealed class DialogueChoiceHoverRelay : MonoBehaviour, IPointerEnterHandler
+    {
+        private DialogueManager _owner;
+        private int _slotIndex;
+
+        public void Bind(DialogueManager owner, int slotIndex)
+        {
+            _owner = owner;
+            _slotIndex = slotIndex;
+        }
+
+        public void OnPointerEnter(PointerEventData eventData)
+        {
+            if (_owner != null)
+            {
+                _owner.HandleChoicePointerEnter(_slotIndex);
+            }
+        }
+    }
+
+    // Thông số điều hướng lựa chọn bằng bàn phím kiểu Genshin Impact (W/S/Mũi tên + F)
+    private const float ChoiceConfirmGuardDelay = 0.15f;
+    private const float ChoiceHintAlpha = 0.92f;
+    private const string ChoiceHintMultiText = "<color=#F2B84B><b>[W/S]</b></color> Chọn • <color=#F2B84B><b>[F]</b></color> Xác nhận";
+    private const string ChoiceHintSingleText = "<color=#F2B84B><b>[F]</b></color> Xác nhận";
+    private static readonly Color SelectedChoiceBgColor = new Color(0.28f, 0.22f, 0.13f, 0.96f);
+    private static readonly Color SelectedChoiceOutlineColor = new Color(0.95f, 0.72f, 0.29f, 1.0f);
+    private static readonly Color SelectedChoiceTextColor = new Color(0.95f, 0.72f, 0.29f, 1.0f);
+    private static readonly Vector3 SelectedChoiceScale = new Vector3(1.02f, 1.02f, 1.0f);
+
     private readonly List<PooledChoiceSlot> _choicePool = new List<PooledChoiceSlot>(6);
+    private int _activeChoiceCount;
+    private int _selectedChoiceIndex;
+    private float _choicesOpenedUnscaledTime = -10f;
+    private int _choicesOpenedFrame = -1;
     private RectTransform _choicesPanelRect;
     private RectTransform _leftPortraitRect;
     private RectTransform _rightPortraitRect;
@@ -204,11 +249,25 @@ public class DialogueManager : MonoBehaviour
         // Nhấp nháy nhẹ chỉ dẫn tiếp tục khi chữ đã chạy xong và không có nút lựa chọn (dừng khi PauseCanvas mở)
         UpdateContinueHintPulse();
 
-#if ENABLE_LEGACY_INPUT_MANAGER
+        // Khi bảng lựa chọn thoại đang mở: xử lý điều hướng bàn phím kiểu Genshin (W/S/Mũi tên + F)
+        // và chặn Space / Enter / Click ngoài để không tự ý nhảy qua câu thoại khi chưa chọn
+        if (choicesPanel != null && choicesPanel.activeSelf && _activeChoiceCount > 0)
+        {
+            HandleChoicesKeyboardNavigation();
+            return;
+        }
+
         // Tránh lỡ skip dòng đầu tiên ở đúng frame vừa bấm mở hội thoại
         if (Time.frameCount == dialogueStartedFrame) return;
 
-        if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return))
+        if (PCInputBindings.WasAdvanceDialogueKeyPressed())
+        {
+            HandleAdvanceInput();
+            return;
+        }
+
+#if ENABLE_LEGACY_INPUT_MANAGER
+        if (Input.GetKeyDown(KeyCode.Return))
         {
             HandleAdvanceInput();
             return;
@@ -386,6 +445,7 @@ public class DialogueManager : MonoBehaviour
         UpdateVisualNovelStage(line);
         TryExecuteLinePuzzleState(line);
         TryExecuteLineAudioCues(line);
+        OnDialogueLineDisplayed?.Invoke(_currentDialogueId, lineIndex, line);
 
         fullLineText = ReplacePlayerName(line.text);
 
@@ -740,11 +800,38 @@ public class DialogueManager : MonoBehaviour
     {
         if (continueHintText == null) return;
 
-        bool choicesOpen = choicesPanel != null && choicesPanel.activeSelf;
-        if (!IsDialogueActive || choicesOpen)
+        if (!IsDialogueActive)
         {
             HideContinueHintImmediate();
             return;
+        }
+
+        // Phương án A: khi bảng lựa chọn mở trên PC, thay thế vị trí "Space >>" góc dưới-phải hộp thoại bằng gợi ý phím chọn
+        bool choicesOpen = choicesPanel != null && choicesPanel.activeSelf;
+        if (choicesOpen)
+        {
+#if UNITY_ANDROID || UNITY_IOS
+            HideContinueHintImmediate();
+            return;
+#else
+            if (Application.isMobilePlatform || _activeChoiceCount <= 0)
+            {
+                HideContinueHintImmediate();
+                return;
+            }
+
+            if (!continueHintText.gameObject.activeSelf)
+            {
+                continueHintText.gameObject.SetActive(true);
+            }
+
+            continueHintText.overflowMode = TextOverflowModes.Overflow;
+            continueHintText.richText = true;
+            _hasSetHintState = false;
+            continueHintText.text = _activeChoiceCount >= 2 ? ChoiceHintMultiText : ChoiceHintSingleText;
+            SetContinueHintAlpha(ChoiceHintAlpha);
+            return;
+#endif
         }
 
         if (!continueHintText.gameObject.activeSelf)
@@ -836,9 +923,10 @@ public class DialogueManager : MonoBehaviour
 
             PooledChoiceSlot slot = GetOrCreateChoiceSlot(shown);
             slot.boundChoice = choice;
+            slot.baseText = FormatChoiceDisplayText(ReplacePlayerName(choice.choiceText));
             if (slot.label != null)
             {
-                slot.label.text = FormatChoiceDisplayText(ReplacePlayerName(choice.choiceText));
+                slot.label.text = slot.baseText;
             }
 
             slot.button.gameObject.SetActive(true);
@@ -851,9 +939,22 @@ public class DialogueManager : MonoBehaviour
             return;
         }
 
+        _activeChoiceCount = shown;
+        _selectedChoiceIndex = 0;
+        _choicesOpenedUnscaledTime = Time.unscaledTime;
+        _choicesOpenedFrame = Time.frameCount;
+
+        // Xóa focus EventSystem cũ để tránh phím Space/Enter ăn nhầm nút UI trước đó
+        if (EventSystem.current != null)
+        {
+            EventSystem.current.SetSelectedGameObject(null);
+        }
+
         choicesPanel.SetActive(true);
-        // Ẩn hoàn toàn chỉ dẫn Space khi các nút lựa chọn đang mở
-        HideContinueHintImmediate();
+
+        // Cập nhật highlight & chỉ báo [F] cho lựa chọn đầu tiên (index 0), đồng thời chuyển góc dưới-phải hộp thoại sang gợi ý chọn thoại
+        UpdateChoiceSelectionVisuals();
+        RefreshContinueHintState();
 
         // Ép tính toán lại bố cục đúng 1 lần lúc mở để các nút có ContentSizeFitter giãn chiều cao ngay trong frame đầu
         for (int i = 0; i < shown; i++)
@@ -882,14 +983,42 @@ public class DialogueManager : MonoBehaviour
             int poolIndex = _choicePool.Count;
             Button button = Instantiate(choiceButtonPrefab, choicesPanel.transform);
             button.gameObject.name = $"ChoiceButton_Pool_{poolIndex}";
+            // Tắt Navigation mặc định của Unity Button để không xung đột với W/S/Mũi tên/F tùy chỉnh
+            button.navigation = new Navigation { mode = Navigation.Mode.None };
             button.onClick.RemoveAllListeners();
             button.onClick.AddListener(() => OnPooledChoiceClicked(poolIndex));
+
+            DialogueChoiceHoverRelay hoverRelay = button.GetComponent<DialogueChoiceHoverRelay>();
+            if (hoverRelay == null)
+            {
+                hoverRelay = button.gameObject.AddComponent<DialogueChoiceHoverRelay>();
+            }
+            hoverRelay.Bind(this, poolIndex);
+
+            Image bgImage = button.targetGraphic as Image;
+            if (bgImage == null)
+            {
+                bgImage = button.GetComponent<Image>();
+            }
+
+            Outline outline = button.GetComponent<Outline>();
+            TMP_Text label = button.GetComponentInChildren<TMP_Text>(true);
+            if (label != null)
+            {
+                label.richText = true;
+            }
 
             PooledChoiceSlot slot = new PooledChoiceSlot
             {
                 button = button,
-                label = button.GetComponentInChildren<TMP_Text>(true),
+                label = label,
                 rectTransform = button.GetComponent<RectTransform>(),
+                backgroundImage = bgImage,
+                outline = outline,
+                defaultBgColor = bgImage != null ? bgImage.color : new Color(0.11f, 0.10f, 0.09f, 0.90f),
+                defaultOutlineColor = outline != null ? outline.effectColor : new Color(0.45f, 0.37f, 0.25f, 0.85f),
+                defaultTextColor = label != null ? label.color : new Color(0.92f, 0.88f, 0.80f, 1f),
+                baseText = string.Empty,
                 boundChoice = null
             };
             _choicePool.Add(slot);
@@ -935,16 +1064,172 @@ public class DialogueManager : MonoBehaviour
 
     private void HideChoicesPanel()
     {
+        _activeChoiceCount = 0;
+        _selectedChoiceIndex = 0;
+        _choicesOpenedFrame = -1;
+
         for (int i = 0; i < _choicePool.Count; i++)
         {
             if (_choicePool[i] != null && _choicePool[i].button != null)
             {
                 _choicePool[i].boundChoice = null;
+                _choicePool[i].baseText = string.Empty;
+                if (_choicePool[i].rectTransform != null)
+                {
+                    _choicePool[i].rectTransform.localScale = Vector3.one;
+                }
                 _choicePool[i].button.gameObject.SetActive(false);
             }
         }
 
         if (choicesPanel != null) choicesPanel.SetActive(false);
+        RefreshContinueHintState();
+    }
+
+    // ---------------- Điều hướng lựa chọn bằng bàn phím kiểu Genshin Impact (W/S/Mũi tên + F) ----------------
+
+    private void HandleChoicesKeyboardNavigation()
+    {
+        if (PauseMenuController.Instance != null && PauseMenuController.Instance.IsPaused)
+        {
+            return;
+        }
+
+        if (_activeChoiceCount <= 0)
+        {
+            return;
+        }
+
+        // Di chuyển lên/xuống vòng tròn khi có từ 2 lựa chọn trở lên
+        if (_activeChoiceCount >= 2)
+        {
+            if (WasChoiceUpPressed())
+            {
+                int prev = (_selectedChoiceIndex - 1 + _activeChoiceCount) % _activeChoiceCount;
+                SetSelectedChoiceIndex(prev, playSfx: true);
+                return;
+            }
+
+            if (WasChoiceDownPressed())
+            {
+                int next = (_selectedChoiceIndex + 1) % _activeChoiceCount;
+                SetSelectedChoiceIndex(next, playSfx: true);
+                return;
+            }
+        }
+
+        // Chống ăn phím F cùng frame khi vừa mở thoại/bảng lựa chọn (độ trễ an toàn 0.15s)
+        bool pastGuardWindow = Time.frameCount > _choicesOpenedFrame
+                               && (Time.unscaledTime - _choicesOpenedUnscaledTime) >= ChoiceConfirmGuardDelay;
+        if (pastGuardWindow && WasChoiceConfirmPressed())
+        {
+            int confirmIndex = Mathf.Clamp(_selectedChoiceIndex, 0, _activeChoiceCount - 1);
+            OnPooledChoiceClicked(confirmIndex);
+        }
+    }
+
+    private void HandleChoicePointerEnter(int slotIndex)
+    {
+        if (!IsDialogueActive || choicesPanel == null || !choicesPanel.activeSelf) return;
+        if (slotIndex < 0 || slotIndex >= _activeChoiceCount) return;
+
+        SetSelectedChoiceIndex(slotIndex, playSfx: false);
+    }
+
+    private void SetSelectedChoiceIndex(int newIndex, bool playSfx)
+    {
+        if (_activeChoiceCount <= 0) return;
+
+        int clamped = Mathf.Clamp(newIndex, 0, _activeChoiceCount - 1);
+        if (clamped == _selectedChoiceIndex) return;
+
+        _selectedChoiceIndex = clamped;
+        UpdateChoiceSelectionVisuals();
+
+        if (playSfx && AudioManager.Instance != null)
+        {
+            AudioManager.Instance.PlaySFX(AudioKeys.SFX_UI_Click);
+        }
+    }
+
+    private void UpdateChoiceSelectionVisuals()
+    {
+        for (int i = 0; i < _activeChoiceCount && i < _choicePool.Count; i++)
+        {
+            PooledChoiceSlot slot = _choicePool[i];
+            if (slot == null || slot.button == null) continue;
+
+            bool isSelected = (i == _selectedChoiceIndex);
+
+            if (slot.backgroundImage != null)
+            {
+                slot.backgroundImage.color = isSelected ? SelectedChoiceBgColor : slot.defaultBgColor;
+            }
+
+            if (slot.outline != null)
+            {
+                slot.outline.effectColor = isSelected ? SelectedChoiceOutlineColor : slot.defaultOutlineColor;
+            }
+
+            if (slot.label != null)
+            {
+                slot.label.color = isSelected ? SelectedChoiceTextColor : slot.defaultTextColor;
+                slot.label.text = slot.baseText;
+            }
+
+            if (slot.rectTransform != null)
+            {
+                slot.rectTransform.localScale = isSelected ? SelectedChoiceScale : Vector3.one;
+            }
+        }
+    }
+
+    private static bool WasChoiceUpPressed()
+    {
+#if ENABLE_INPUT_SYSTEM
+        Keyboard kb = Keyboard.current;
+        if (kb != null)
+        {
+            return kb.wKey.wasPressedThisFrame || kb.upArrowKey.wasPressedThisFrame;
+        }
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+        return Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow);
+#else
+        return false;
+#endif
+    }
+
+    private static bool WasChoiceDownPressed()
+    {
+#if ENABLE_INPUT_SYSTEM
+        Keyboard kb = Keyboard.current;
+        if (kb != null)
+        {
+            return kb.sKey.wasPressedThisFrame || kb.downArrowKey.wasPressedThisFrame;
+        }
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+        return Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.DownArrow);
+#else
+        return false;
+#endif
+    }
+
+    private static bool WasChoiceConfirmPressed()
+    {
+#if ENABLE_INPUT_SYSTEM
+        Keyboard kb = Keyboard.current;
+        if (kb != null)
+        {
+            return kb.fKey.wasPressedThisFrame;
+        }
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+        return Input.GetKeyDown(KeyCode.F);
+#else
+        return false;
+#endif
     }
 
     private void FinishCurrentSequenceAndEnd()

@@ -37,6 +37,9 @@ public class ItemLockPuzzle : MonoBehaviour
     [Tooltip("Bật để cho phép người chơi click chuột (PC) hoặc chạm màn hình (Mobile) trực tiếp lên Collider2D của vật thể.")]
     [SerializeField] private bool allowDirectClickOrTouch = true;
 
+    [Tooltip("Tầm tương tác tối đa (World Units) tính từ MainCharacter tới điểm gần nhất trên Collider2D của ổ khóa.")]
+    [SerializeField] private float maxInteractDistance = InteractionRangeUtility.DefaultMaxInteractDistance;
+
     [Header("Sự kiện phản hồi (Gắn SFX / Animation / Đổi Sprite / Hội thoại)")]
     [Tooltip("Chạy đúng 1 lần ngay thời điểm mở khóa thành công (phát âm thanh mở khóa, chạy animation, bật thoại mới...).")]
     [SerializeField] private UnityEvent onSolved;
@@ -137,7 +140,10 @@ public class ItemLockPuzzle : MonoBehaviour
         // Dùng Collider2D.OverlapPoint thay cho Physics2D.Raycast để không bị Cinemachine Confiner2D hoặc Trigger nền che khuất
         if (_collider2D.OverlapPoint(worldPoint))
         {
-            TryInteract();
+            if (InteractionRangeUtility.CheckRangeOrNotifyTooFar(this, maxInteractDistance, isAlreadyInTrigger: false))
+            {
+                TryInteract();
+            }
         }
     }
 

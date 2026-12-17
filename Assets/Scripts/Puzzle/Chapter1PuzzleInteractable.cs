@@ -30,6 +30,9 @@ public class Chapter1PuzzleInteractable : MonoBehaviour
     [Tooltip("Cho phép người chơi click chuột (PC) hoặc chạm trực tiếp (Mobile) lên Collider2D của vật thể.")]
     [SerializeField] private bool allowDirectClickOrTouch = true;
 
+    [Tooltip("Tầm tương tác tối đa (World Units) tính từ MainCharacter tới điểm gần nhất trên Collider2D (dùng ClosestPoint cho vật treo cao như Hộp đèn).")]
+    [SerializeField] private float maxInteractDistance = InteractionRangeUtility.DefaultMaxInteractDistance;
+
     [Header("Nhãn gợi ý nổi & Ẩn Placeholder")]
     [Tooltip("Nội dung hiển thị trên nhãn [E] nổi. Để trống sẽ tự lấy theo loại Mini-game.")]
     [SerializeField] private string customPromptLabel = string.Empty;
@@ -61,7 +64,16 @@ public class Chapter1PuzzleInteractable : MonoBehaviour
         _cachedMainCamera = Camera.main;
         _cachedPromptLabel = ResolvePromptLabel();
 
-        InteractionPromptUI.ApplyPlaceholderVisualAlpha(_spriteRenderer, hidePlaceholderVisual);
+        if (hidePlaceholderVisual)
+        {
+            InteractionPromptUI.ApplyPlaceholderVisualAlpha(_spriteRenderer, true);
+        }
+        else if (_spriteRenderer != null && _spriteRenderer.sprite != null && _spriteRenderer.color.a <= 0.001f)
+        {
+            Color c = _spriteRenderer.color;
+            c.a = 1f;
+            _spriteRenderer.color = c;
+        }
     }
 
     private void OnValidate()
@@ -118,7 +130,10 @@ public class Chapter1PuzzleInteractable : MonoBehaviour
 
         if (_collider2D.OverlapPoint(worldPoint))
         {
-            TryInteract();
+            if (InteractionRangeUtility.CheckRangeOrNotifyTooFar(this, maxInteractDistance, _isPlayerInRange))
+            {
+                TryInteract();
+            }
         }
     }
 

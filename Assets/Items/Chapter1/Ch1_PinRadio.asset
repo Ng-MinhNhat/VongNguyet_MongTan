@@ -13,11 +13,14 @@ MonoBehaviour:
   m_Name: Ch1_PinRadio
   m_EditorClassIdentifier: Assembly-CSharp::ItemData
   itemId: Ch1_PinRadio
-  displayName: "Pin đại dự phòng"
-  icon: {fileID: 0}
-  description: "Cặp pin đại còn điện tìm thấy trong phòng kho biệt thự."
+  displayName: "Pin \u0111\u1EA1i d\u1EF1 ph\xF2ng"
+  icon: {fileID: 21300000, guid: a19e5bec896969f4b92efa2ece1d13a5, type: 3}
+  description: "C\u1EB7p pin \u0111\u1EA1i c\xF2n \u0111i\u1EC7n t\xECm th\u1EA5y
+    trong ph\xF2ng kho bi\u1EC7t th\u1EF1."
   category: 0
   isStackable: 0
   isInspectable: 1
   inspectSprite: {fileID: 0}
-  inspectDescription: "Hai viên pin đại cỡ D bọc giấy chống ẩm, vừa khít với khay pin của chiếc radio cũ ở sảnh chính."
+  inspectDescription: "Hai vi\xEAn pin \u0111\u1EA1i c\u1EE1 D b\u1ECDc gi\u1EA5y
+    ch\u1ED1ng \u1EA9m, v\u1EEBa kh\xEDt v\u1EDBi khay pin c\u1EE7a chi\u1EBFc radio
+    c\u0169 \u1EDF s\u1EA3nh ch\xEDnh."

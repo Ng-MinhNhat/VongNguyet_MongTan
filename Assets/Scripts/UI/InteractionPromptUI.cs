@@ -93,6 +93,8 @@ public class InteractionPromptUI : MonoBehaviour
     private string _displayedLabel;
     private KeyCode _displayedKey = KeyCode.None;
     private bool _isPromptVisible;
+    private string _tempFeedbackMessage = string.Empty;
+    private float _tempFeedbackEndTime = -1f;
 
     private void Awake()
     {
@@ -145,10 +147,24 @@ public class InteractionPromptUI : MonoBehaviour
         // 1. Dọn các đối tượng đã bị tắt hoặc hủy (duyệt ngược, 0 GC)
         PruneInactiveEntries();
 
-        // 2. Tự động ẩn nhãn ngay lập tức khi không còn vật thể trong tầm hoặc đang mở Dialogue / Inventory / Mini-game / Pause
-        if (_activeEntries.Count == 0 || IsAnyBlockingStateActive())
+        // 2. Tự động ẩn nhãn ngay lập tức khi đang mở Dialogue / Inventory / Mini-game / Pause
+        if (IsAnyBlockingStateActive())
         {
             HideImmediate();
+            return;
+        }
+
+        // 2b. Nếu không có vật thể trong tầm nhưng đang hiện thông báo tạm thời (VD: "Lại gần hơn để tương tác.")
+        if (_activeEntries.Count == 0)
+        {
+            if (Time.unscaledTime < _tempFeedbackEndTime && !string.IsNullOrEmpty(_tempFeedbackMessage))
+            {
+                ShowTemporaryFeedbackVisual();
+            }
+            else
+            {
+                HideImmediate();
+            }
             return;
         }
 
@@ -210,6 +226,18 @@ public class InteractionPromptUI : MonoBehaviour
         Instance.UnregisterPrompt(source);
     }
 
+    /// <summary>Hiển thị thông báo phản hồi ngắn trên đầu nhân vật (VD: "Lại gần hơn để tương tác.") rồi tự ẩn.</summary>
+    public static void ShowTemporaryFeedback(string message, float duration = 1.2f)
+    {
+        if (Instance == null || string.IsNullOrWhiteSpace(message))
+        {
+            return;
+        }
+
+        Instance._tempFeedbackMessage = message.Trim();
+        Instance._tempFeedbackEndTime = Time.unscaledTime + Mathf.Max(0.2f, duration);
+    }
+
     /// <summary>
     /// Tiện ích dùng chung để làm mờ hẳn ô vuông placeholder (alpha = 0) khi đã căn xong vị trí trên tranh,
     /// mà vẫn giữ nguyên BoxCollider2D và nhãn gợi ý [E].
@@ -226,6 +254,15 @@ public class InteractionPromptUI : MonoBehaviour
         {
             color.a = 0f;
             spriteRenderer.color = color;
+        }
+    }
+
+    /// <summary>Ẩn tức thì nhãn gợi ý tương tác (dùng khi bắt đầu chuyển ngày / phát video cắt cảnh để không chớp hình).</summary>
+    public static void HideAllImmediate()
+    {
+        if (Instance != null)
+        {
+            Instance.HideImmediate();
         }
     }
 
@@ -471,6 +508,39 @@ public class InteractionPromptUI : MonoBehaviour
         return _cachedPlayerTransform.position.y + playerHeadOffsetY;
     }
 
+    private void ShowTemporaryFeedbackVisual()
+    {
+        if (promptRoot == null)
+        {
+            return;
+        }
+
+        if (!promptRoot.activeSelf)
+        {
+            promptRoot.SetActive(true);
+        }
+
+        if (promptText != null && (!string.Equals(_displayedLabel, _tempFeedbackMessage, StringComparison.Ordinal) || _displayedSource != null))
+        {
+            promptText.text = _tempFeedbackMessage;
+            _displayedSource = null;
+            _displayedLabel = _tempFeedbackMessage;
+            _displayedKey = KeyCode.None;
+        }
+
+        _isPromptVisible = true;
+        CachePlayerTransformIfNeeded();
+        if (_cachedPlayerTransform != null)
+        {
+            PromptEntry tempEntry = new PromptEntry
+            {
+                anchorTransform = _cachedPlayerTransform,
+                anchorCollider = null
+            };
+            UpdatePromptScreenPosition(tempEntry);
+        }
+    }
+
     private void HideImmediate()
     {
         if (!_isPromptVisible && promptRoot != null && !promptRoot.activeSelf)
@@ -563,17 +633,26 @@ public class InteractionPromptUI : MonoBehaviour
     /// <summary>Kiểm tra mọi trạng thái giao diện/hội thoại/tạm dừng cần ẩn nhãn gợi ý ngay lập tức.</summary>
     private static bool IsAnyBlockingStateActive()
     {
+        if (GameStateManager.Instance != null && GameStateManager.Instance.CurrentState != GameState.FreeRoam) return true;
         if (DialogueManager.Instance != null && DialogueManager.Instance.IsDialogueActive) return true;
         if (InventoryUIController.Instance != null && InventoryUIController.Instance.IsPopupOpen) return true;
         if (ItemInspectUIController.Instance != null && ItemInspectUIController.Instance.IsOpen) return true;
         if (PauseMenuController.Instance != null && PauseMenuController.Instance.IsPaused) return true;
         if (SettingsUIController.Instance != null && SettingsUIController.Instance.IsOpen) return true;
         if (StoryCardUIController.Instance != null && StoryCardUIController.Instance.IsShowing) return true;
+        if (NewGameControlsOverlay.IsAnyOpen) return true;
         if (VideoCutsceneController.Instance != null && VideoCutsceneController.Instance.IsPlaying) return true;
+        if (CutsceneVideoManager.Instance != null && CutsceneVideoManager.Instance.IsPlaying) return true;
         if (FuseBoxUIController.Instance != null && FuseBoxUIController.Instance.IsOpen) return true;
         if (MedicineCabinetUIController.Instance != null && MedicineCabinetUIController.Instance.IsOpen) return true;
+        if (LightboxClueUIController.Instance != null && LightboxClueUIController.Instance.IsOpen) return true;
+        if (RadioTunerUIController.Instance != null && RadioTunerUIController.Instance.IsOpen) return true;
         if (KeypadUIController.Instance != null && KeypadUIController.Instance.IsOpen) return true;
-        if (RoomTransitionManager.Instance != null && RoomTransitionManager.Instance.IsTransitioning) return true;
+        if (RoomTransitionManager.Instance != null
+            && (RoomTransitionManager.Instance.IsTransitioning || RoomTransitionManager.Instance.IsScreenBlack))
+        {
+            return true;
+        }
         return false;
     }
 

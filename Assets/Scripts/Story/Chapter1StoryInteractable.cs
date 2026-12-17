@@ -49,6 +49,9 @@ public class Chapter1StoryInteractable : MonoBehaviour
     [Tooltip("Cho phép click chuột (PC) hoặc chạm cảm ứng trực tiếp (Mobile) lên Collider2D của vật thể.")]
     [SerializeField] private bool allowDirectClickOrTouch = true;
 
+    [Tooltip("Tầm tương tác tối đa (World Units) tính từ MainCharacter tới điểm gần nhất trên Collider2D của NPC/vật thể.")]
+    [SerializeField] private float maxInteractDistance = InteractionRangeUtility.DefaultMaxInteractDistance;
+
     [Header("Nhãn gợi ý nổi & Ẩn Placeholder")]
     [Tooltip("Nội dung hiển thị trên nhãn [E] nổi. Để trống sẽ tự suy ra theo loại hành động cốt truyện.")]
     [SerializeField] private string customPromptLabel = string.Empty;
@@ -152,7 +155,10 @@ public class Chapter1StoryInteractable : MonoBehaviour
 
         if (_collider2D.OverlapPoint(worldPoint))
         {
-            TryInteract();
+            if (InteractionRangeUtility.CheckRangeOrNotifyTooFar(this, maxInteractDistance, _isPlayerInRange))
+            {
+                TryInteract();
+            }
         }
     }
 
@@ -185,14 +191,19 @@ public class Chapter1StoryInteractable : MonoBehaviour
 
     private int GetEffectiveInteractionPriority()
     {
-        // Chống Softlock Giường ngủ: chỉ ưu tiên cao hơn cho Vân Nguyệt (DeliverFeverMedicine) khi thực sự đang ở sự kiện sốt Ngày 4;
-        // ở các ngày bình thường (chưa sốt hoặc đã hạ sốt), nhường quyền ưu tiên nếu Trigger có giao với Giường ngủ
+        // Chống Softlock Giường ngủ: ưu tiên cao hơn cho Vân Nguyệt (DeliverFeverMedicine) khi đang ở sự kiện sốt Ngày 4
+        // HOẶC khi đã sửa xong Radio Ngày 5 và cần trò chuyện với Vân Nguyệt trong Phòng Ngủ trước Đêm Ngày 5
         if (storyAction == StoryInteractAction.DeliverFeverMedicine)
         {
             bool isFeverActive = GameStateManager.Instance != null
                                  && GameStateManager.Instance.GetPuzzleState(FlagBatDauTimThuoc)
                                  && !GameStateManager.Instance.GetPuzzleState(FlagVuotQuaNgay4);
-            return isFeverActive ? Mathf.Max(interactionPriority, 10) : Mathf.Min(interactionPriority, -1);
+            bool isDay5PostRadioTalkPending = GameStateManager.Instance != null
+                                              && GameStateManager.Instance.GetPuzzleState(Chapter1Director.FlagDaSuaRadioNgay5)
+                                              && !GameStateManager.Instance.GetPuzzleState(Chapter1Director.FlagDaTroChuyenVanNguyetNgay5);
+            return (isFeverActive || isDay5PostRadioTalkPending)
+                ? Mathf.Max(interactionPriority, 10)
+                : Mathf.Min(interactionPriority, -1);
         }
 
         return interactionPriority;
@@ -318,8 +329,25 @@ public class Chapter1StoryInteractable : MonoBehaviour
 
     private bool ExecuteDeliverFeverMedicine()
     {
+        if (GameStateManager.Instance == null)
+        {
+            return false;
+        }
+
+        // 0. Ngày 5 sau khi đã sửa xong Radio: trò chuyện với Vân Nguyệt tại Phòng Ngủ rồi mới chuyển sang ĐÊM NGÀY 5
+        if (GameStateManager.Instance.GetPuzzleState(Chapter1Director.FlagDaSuaRadioNgay5)
+            && !GameStateManager.Instance.GetPuzzleState(Chapter1Director.FlagDaTroChuyenVanNguyetNgay5))
+        {
+            if (Chapter1Director.Instance != null)
+            {
+                return Chapter1Director.Instance.TryTriggerDay5BedroomDialogue();
+            }
+
+            return false;
+        }
+
         // 1. Chưa bước sang giai đoạn tìm thuốc Ngày 4 -> Vân Nguyệt chỉ đang nghỉ ngơi
-        if (GameStateManager.Instance == null || !GameStateManager.Instance.GetPuzzleState(FlagBatDauTimThuoc))
+        if (!GameStateManager.Instance.GetPuzzleState(FlagBatDauTimThuoc))
         {
             Debug.Log("[Chapter1StoryInteractable] Vân Nguyệt đang nghỉ ngơi.");
             return false;
@@ -369,6 +397,18 @@ public class Chapter1StoryInteractable : MonoBehaviour
         }
 
         // 2. Chống ngủ lặp: nếu đã hoàn thành Đêm 1 (DaHoanThanhDem1 hoặc Kham_Pha_Biet_Thu) thì không chuyển ngày lại
+        // Ngoại lệ Ngày 5 sau khi sửa Radio: nếu người chơi bấm nhầm Giường ngủ thì cũng tự nối sang thoại với Vân Nguyệt chống kẹt
+        if (GameStateManager.Instance.GetPuzzleState(Chapter1Director.FlagDaSuaRadioNgay5)
+            && !GameStateManager.Instance.GetPuzzleState(Chapter1Director.FlagDaTroChuyenVanNguyetNgay5))
+        {
+            if (Chapter1Director.Instance != null)
+            {
+                return Chapter1Director.Instance.TryTriggerDay5BedroomDialogue();
+            }
+
+            return false;
+        }
+
         bool hasCompletedNight1 = GameStateManager.Instance.GetPuzzleState(Chapter1Director.FlagDaHoanThanhDem1)
                                   || GameStateManager.Instance.GetPuzzleState(FlagKhamPhaBietThu);
         if (hasCompletedNight1)

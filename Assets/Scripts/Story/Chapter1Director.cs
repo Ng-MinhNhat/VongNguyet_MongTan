@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 using UnityEngine.Video;
 
 /// <summary>
@@ -94,6 +95,7 @@ public class Chapter1Director : MonoBehaviour
     public const string FlagDaLapPinRadio = "Da_Lap_Pin_Radio";
     public const string FlagDaLapAngTenRadio = "Da_Lap_AngTen_Radio";
     public const string FlagDaSuaRadioNgay5 = "Da_Sua_Radio_Ngay_5";
+    public const string FlagDaTroChuyenVanNguyetNgay5 = "Da_Tro_Chuyen_Van_Nguyet_Ngay_5";
 
     // Mã Room ID thực tế trong SampleScene (khớp Chapter1MapSetupGenerator)
     private const string StorageRoomId = "Ch1_PhongKho";
@@ -125,7 +127,10 @@ public class Chapter1Director : MonoBehaviour
     private const string DialogueIdDay3CheckHall = "ngay_3_kiem_tra_sanh";
     private const string DialogueIdDay5MorningStart = "ngay_5_chuan_bi_so_tan";
     private const string DialogueIdDay5AfterRadioSolved = "ngay_5_sau_sua_radio";
+    private const string DialogueIdDay5BedroomBeforeFlood = "ngay_5_phong_ngu_truoc_lu";
     private const string FloodCutsceneFileName = "Cutscene_01_Flood.mp4";
+    private const string HospitalWakeupCutsceneFileName = "Cutscene_02_HospitalWakeup.mp4";
+    private const string Chapter2TeaserCutsceneFileName = "Cutscene_03_Chapter2Teaser.mp4";
     private const float Night1ThunderDelaySeconds = 0.75f;
     private const float Day5ThunderDelaySeconds = 0.85f;
 
@@ -428,6 +433,46 @@ public class Chapter1Director : MonoBehaviour
         choices = new List<DialogueChoice>()
     };
 
+    private static readonly DialogueSequence Day5BedroomBeforeFloodSequence = new DialogueSequence
+    {
+        dialogueID = DialogueIdDay5BedroomBeforeFlood,
+        setPuzzleStateOnEnd = FlagDaTroChuyenVanNguyetNgay5,
+        lines = new List<DialogueLine>
+        {
+            new DialogueLine
+            {
+                speaker = "{playerName}",
+                text = "Anh vừa thay pin và nối lại ăng-ten cho chiếc radio cũ ngoài sảnh rồi. Mây bão dày quá nên sóng còn chập chờn, anh đã bật sẵn chế độ chờ tín hiệu cứu hộ.",
+                portrait = "Main_BinhThuong"
+            },
+            new DialogueLine
+            {
+                speaker = "Vân Nguyệt",
+                text = "Anh sửa xong rồi à... Nghe vậy em cũng thấy nhẹ lòng hơn một chút. Cả ngày nay anh chạy ngược xuôi khắp nhà chắc mệt lắm rồi.",
+                portrait = "VanNguyet_BinhThuong"
+            },
+            new DialogueLine
+            {
+                speaker = "{playerName}",
+                text = "Anh không sao đâu, miễn em thấy đỡ hơn là được. Trời bên ngoài lại sập tối rồi, gió rít nghe còn dữ hơn ban chiều...",
+                portrait = "Main_LoLang"
+            },
+            new DialogueLine
+            {
+                speaker = "Vân Nguyệt",
+                text = "Ừ... cơn sốt của em hạ hẳn rồi nhưng người vẫn hơi rã rời. Anh lại đây nghỉ một lát đi, có tín hiệu radio thì mình sẽ nghe thấy ngay thôi.",
+                portrait = "VanNguyet_LoLang"
+            },
+            new DialogueLine
+            {
+                speaker = "{playerName}",
+                text = "Được rồi, anh ở ngay đây với em. Đêm nay mình cố chợp mắt lấy sức, sáng mai có tin cứu hộ là rời khỏi đây ngay.",
+                portrait = "Main_BinhThuong"
+            }
+        },
+        choices = new List<DialogueChoice>()
+    };
+
     // Singleton gọn nhẹ theo vòng đời Scene hiện tại (KHÔNG dùng DontDestroyOnLoad)
     public static Chapter1Director Instance { get; private set; }
 
@@ -517,6 +562,12 @@ public class Chapter1Director : MonoBehaviour
     private bool _hasStartedDay6Resume;
     private Coroutine _delayedSfxCoroutine;
     private Coroutine _pendingRoomDialogueCoroutine;
+    private Coroutine _backdropFadeCoroutine;
+    private Canvas _cutsceneBackdropCanvas;
+    private Image _cutsceneBackdropImage;
+    private SpriteRenderer[] _cachedBedroomNpcRenderers;
+    private bool _hasAttemptedNpcCache;
+    private bool _worldCharactersHiddenForCutscene;
 
     private void Awake()
     {
@@ -604,6 +655,11 @@ public class Chapter1Director : MonoBehaviour
         RestoreDefaultGlobalLight();
         StopDelayedSfxCoroutine();
         StopPendingRoomDialogueCoroutine();
+        HideCutsceneBackdropImmediate();
+        if (_worldCharactersHiddenForCutscene)
+        {
+            SetWorldCharactersVisualVisible(true);
+        }
         UnsubscribeDialogueEvents();
         UnsubscribeRoomEvents();
         UnsubscribeFuseBoxEvents();
@@ -615,6 +671,11 @@ public class Chapter1Director : MonoBehaviour
     {
         StopDelayedSfxCoroutine();
         StopPendingRoomDialogueCoroutine();
+        HideCutsceneBackdropImmediate();
+        if (_worldCharactersHiddenForCutscene)
+        {
+            SetWorldCharactersVisualVisible(true);
+        }
         UnsubscribeDialogueEvents();
         UnsubscribeRoomEvents();
         UnsubscribeFuseBoxEvents();
@@ -637,7 +698,7 @@ public class Chapter1Director : MonoBehaviour
     {
         if (HasStoryFlag(FlagKichHoatCredit)) return Chapter1Stage.Completed;
         if (HasStoryFlag(FlagMainBiNgat)) return Chapter1Stage.Day6_KetCuc;
-        if (HasStoryFlag(FlagDaSuaRadioNgay5)) return Chapter1Stage.Day5_LuQuet;
+        if (HasStoryFlag(FlagDaTroChuyenVanNguyetNgay5)) return Chapter1Stage.Day5_LuQuet;
         if (HasStoryFlag(FlagVuotQuaNgay4)) return Chapter1Stage.Day5_SoTan_Gameplay;
         if (HasStoryFlag(FlagBatDauTimThuoc)) return Chapter1Stage.Day4_PhongYTe_Gameplay;
         if (HasStoryFlag(FlagKhamPhaBietThu) || HasStoryFlag(FlagDaHoanThanhDem1)) return Chapter1Stage.Day2_3_KhamPha_Gameplay;
@@ -900,17 +961,7 @@ public class Chapter1Director : MonoBehaviour
                 break;
 
             case Chapter1Stage.Day5_LuQuet:
-                ShowCardThenDialogue(
-                    "ĐÊM NGÀY 5",
-                    "Đỉnh điểm",
-                    scene05File,
-                    "ngay_5_dinh_diem_lu_quet",
-                    onDark: () =>
-                    {
-                        TeleportRoomInstantSafe("Ch1_PhongNgu");
-                        ApplyAudioForStage(Chapter1Stage.Day5_LuQuet, playTransitionSfx: true);
-                    }
-                );
+                StartDay5FloodNightSequence();
                 break;
 
             case Chapter1Stage.Day6_KetCuc:
@@ -1176,7 +1227,7 @@ public class Chapter1Director : MonoBehaviour
                 GameStateManager.Instance.SetPuzzleState(FlagVuotQuaNgay4, true);
             }
 
-            if (!HasStoryFlag(FlagDaSuaRadioNgay5))
+            if (!HasStoryFlag(FlagDaTroChuyenVanNguyetNgay5))
             {
                 CurrentStage = Chapter1Stage.Day5_SoTan_Gameplay;
                 ShowCardThenInlineDialogue(
@@ -1213,8 +1264,35 @@ public class Chapter1Director : MonoBehaviour
             return;
         }
 
+        // Sau khi sửa xong Radio ở Sảnh Chính: KHÔNG nhảy thẳng sang ĐÊM NGÀY 5 mà trả về FreeRoam
+        // để người chơi tự đi về Phòng Ngủ gặp và trò chuyện với Vân Nguyệt
         if (string.Equals(finishedDialogueId, DialogueIdDay5AfterRadioSolved, StringComparison.Ordinal))
         {
+            CurrentStage = Chapter1Stage.Day5_SoTan_Gameplay;
+            if (GameStateManager.Instance != null)
+            {
+                GameStateManager.Instance.SetPuzzleState(FlagDaSuaRadioNgay5, true);
+                if (GameStateManager.Instance.CurrentState != GameState.FreeRoam)
+                {
+                    GameStateManager.Instance.ChangeState(GameState.FreeRoam);
+                }
+
+                GameStateManager.Instance.SaveGameProgress();
+            }
+
+            CurrentObjectiveUIController.Instance?.RefreshObjective(animateOnChange: true);
+            return;
+        }
+
+        // Sau khi trò chuyện với Vân Nguyệt tại Phòng Ngủ tối Ngày 5 -> mới chuyển cảnh sang ĐÊM NGÀY 5
+        if (string.Equals(finishedDialogueId, DialogueIdDay5BedroomBeforeFlood, StringComparison.Ordinal))
+        {
+            if (GameStateManager.Instance != null)
+            {
+                GameStateManager.Instance.SetPuzzleState(FlagDaTroChuyenVanNguyetNgay5, true);
+                GameStateManager.Instance.SaveGameProgress();
+            }
+
             StartDay5FloodNightSequence();
             return;
         }
@@ -1242,7 +1320,9 @@ public class Chapter1Director : MonoBehaviour
                     DialogueIdDay6Start,
                     onDark: () =>
                     {
-                        // Chuyển sang nền ngoại cảnh Bờ suối (Ch1_BoSuoi), ẩn MainCharacter và lưu ngay checkpoint sạch trước điểm rẽ nhánh
+                        // Chỉ tắt nền tối Đêm Ngày 5 và chuyển phòng khi TransitionCanvas đang đen đặc (Alpha == 1f)
+                        HideCutsceneBackdropImmediate();
+                        SetWorldCharactersVisualVisible(true);
                         EnterExteriorCutsceneRoom(boSuoiRoomId);
                         ApplyAudioForStage(Chapter1Stage.Day6_KetCuc, playTransitionSfx: true);
                         GameStateManager.Instance?.SaveGameProgress();
@@ -1250,48 +1330,45 @@ public class Chapter1Director : MonoBehaviour
                 );
             };
 
-            if (CutsceneVideoManager.Instance != null)
-            {
-                CutsceneVideoManager.Instance.PlayCutsceneFromFile(FloodCutsceneFileName, transitionToDay6Stream);
-            }
-            else
-            {
-                Debug.LogWarning("[Chapter1Director] Không tìm thấy CutsceneVideoManager trong Scene — chuyển thẳng sang Sáng Ngày 6 (Ch1_BoSuoi) để tránh softlock.");
-                transitionToDay6Stream.Invoke();
-            }
-
+            PlayCutsceneOrFallback(FloodCutsceneFileName, transitionToDay6Stream, keepBlackOnFinish: true);
             return;
         }
 
         // ================= LUỒNG PHÂN NHÁNH NGÀY 6 -> BỆNH VIỆN -> 2 ENDING =================
 
-        // Nhánh A (Bỏ đi -> Bị đá văng bất tỉnh): fade đen rồi chuyển thẳng sang Bệnh viện gặp Hoa (Bad Ending), không còn Time Loop
+        // Nhánh A (Bỏ đi -> Bị đá văng bất tỉnh): phát Video 2 tỉnh dậy ở bệnh viện rồi hiện Story Card & thoại Bệnh viện gặp Hoa (Bad Ending)
         if (string.Equals(finishedDialogueId, DialogueIdBranchReality, StringComparison.Ordinal))
         {
             CurrentStage = Chapter1Stage.Day6_KetCuc;
             SetBranchFlagsClean(isBadEnding: true);
-            ShowCardThenDialogue(
-                "BỆNH VIỆN",
-                "Thực tại nghiệt ngã...",
-                scene06File,
-                DialogueIdHospitalReality,
-                onDark: () => EnterHospitalEndingScene(isBadEnding: true)
-            );
+            PlayCutsceneOrFallback(HospitalWakeupCutsceneFileName, () =>
+            {
+                ShowCardThenDialogue(
+                    "BỆNH VIỆN",
+                    "Thực tại nghiệt ngã...",
+                    scene06File,
+                    DialogueIdHospitalReality,
+                    onDark: () => EnterHospitalEndingScene(isBadEnding: true)
+                );
+            }, keepBlackOnFinish: true);
             return;
         }
 
-        // Nhánh B (Giúp đỡ -> Giấc mơ cứu Vân Nguyệt): fade đen rồi bừng tỉnh ở Bệnh viện gặp Hoa (Open Ending)
+        // Nhánh B (Giúp đỡ -> Giấc mơ cứu Vân Nguyệt): phát Video 2 tỉnh dậy ở bệnh viện rồi hiện Story Card & thoại Bệnh viện gặp Hoa (Open Ending)
         if (string.Equals(finishedDialogueId, DialogueIdBranchDream, StringComparison.Ordinal))
         {
             CurrentStage = Chapter1Stage.Day6_KetCuc;
             SetBranchFlagsClean(isBadEnding: false);
-            ShowCardThenDialogue(
-                "BỆNH VIỆN",
-                "Giấc mộng tan vỡ...",
-                scene06File,
-                DialogueIdHospitalDream,
-                onDark: () => EnterHospitalEndingScene(isBadEnding: false)
-            );
+            PlayCutsceneOrFallback(HospitalWakeupCutsceneFileName, () =>
+            {
+                ShowCardThenDialogue(
+                    "BỆNH VIỆN",
+                    "Giấc mộng tan vỡ...",
+                    scene06File,
+                    DialogueIdHospitalDream,
+                    onDark: () => EnterHospitalEndingScene(isBadEnding: false)
+                );
+            }, keepBlackOnFinish: true);
             return;
         }
 
@@ -1545,9 +1622,11 @@ public class Chapter1Director : MonoBehaviour
 
     private void ResetEndingVisualsForCleanResume()
     {
-        // Đảm bảo Time.timeScale = 1f, trả ánh sáng Global Light 2D về mặc định và đóng mọi overlay cutscene còn sót
+        // Đảm bảo Time.timeScale = 1f, trả ánh sáng Global Light 2D về mặc định và tắt mọi lớp phủ tối còn sót
         Time.timeScale = 1f;
         RestoreDefaultGlobalLight();
+        HideCutsceneBackdropImmediate();
+        SetWorldCharactersVisualVisible(true);
 
         if (GameStateManager.Instance != null)
         {
@@ -1624,6 +1703,36 @@ public class Chapter1Director : MonoBehaviour
                && GameStateManager.Instance.Data.hasPlayedPrologue;
     }
 
+    private bool _hasShownNewGameControlsOverlay;
+
+    private bool ShouldShowNewGameControlsOverlay()
+    {
+        if (_hasShownNewGameControlsOverlay)
+        {
+            return false;
+        }
+
+        // Bỏ qua hoàn toàn khi người chơi vào game bằng nút TIẾP TỤC (Load Game)
+        if (GameSessionLaunchContext.LastConsumedLaunchMode == SessionLaunchMode.ContinueSave)
+        {
+            return false;
+        }
+
+        return !HasPlayedPrologue();
+    }
+
+    private void OnPrologueStoryCardCompleted()
+    {
+        if (ShouldShowNewGameControlsOverlay())
+        {
+            _hasShownNewGameControlsOverlay = true;
+            NewGameControlsOverlay.ShowOnce(() => StartInlineDialogueSafe(PrologueOpeningDialogueSequence));
+            return;
+        }
+
+        StartInlineDialogueSafe(PrologueOpeningDialogueSequence);
+    }
+
     private void StartNewGamePrologueOrDay1Intro()
     {
         CurrentStage = Chapter1Stage.Day1_TramDungChan;
@@ -1656,14 +1765,14 @@ public class Chapter1Director : MonoBehaviour
                         EnterExteriorCutsceneRoom(tramDungChanRoomId);
                         ApplyAudioForStage(Chapter1Stage.Day1_TramDungChan, playTransitionSfx: false);
                     },
-                    onComplete: () => StartInlineDialogueSafe(PrologueOpeningDialogueSequence)
+                    onComplete: OnPrologueStoryCardCompleted
                 );
                 return;
             }
 
             // Fallback an toàn nếu Scene test thiếu StoryCardCanvas
             ApplyAudioForStage(Chapter1Stage.Day1_TramDungChan, playTransitionSfx: false);
-            StartInlineDialogueSafe(PrologueOpeningDialogueSequence);
+            OnPrologueStoryCardCompleted();
             return;
         }
 
@@ -1720,10 +1829,11 @@ public class Chapter1Director : MonoBehaviour
 
     /// <summary>
     /// Được gọi từ RadioInteractable / RadioTunerUIController khi người chơi hoàn thành dò sóng Radio ở Ban ngày Ngày 5:
-    /// phát thoại chuyển tiếp ngắn rồi tự động kích hoạt chuỗi sự kiện Đêm Ngày 5 lũ quét (Day5_LuQuet).
+    /// bật cờ Da_Sua_Radio_Ngay_5 và phát câu thoại kết thúc tại Sảnh Chính, sau đó trả về FreeRoam để quay về Phòng Ngủ gặp Vân Nguyệt.
     /// </summary>
     public void HandleDay5RadioSolved()
     {
+        CurrentStage = Chapter1Stage.Day5_SoTan_Gameplay;
         if (GameStateManager.Instance != null)
         {
             GameStateManager.Instance.SetPuzzleState(FlagDaSuaRadioNgay5, true);
@@ -1736,8 +1846,38 @@ public class Chapter1Director : MonoBehaviour
         }
         else
         {
+            CurrentObjectiveUIController.Instance?.RefreshObjective(animateOnChange: true);
+        }
+    }
+
+    /// <summary>
+    /// Kích hoạt đoạn thoại với Vân Nguyệt tại Phòng Ngủ sau khi đã sửa xong Radio Ngày 5.
+    /// Kết thúc đoạn thoại này mới chuyển cảnh sang ĐÊM NGÀY 5 (lũ quét).
+    /// </summary>
+    public bool TryTriggerDay5BedroomDialogue()
+    {
+        if (!HasStoryFlag(FlagDaSuaRadioNgay5) || HasStoryFlag(FlagDaTroChuyenVanNguyetNgay5))
+        {
+            return false;
+        }
+
+        CurrentStage = Chapter1Stage.Day5_SoTan_Gameplay;
+        if (DialogueManager.Instance != null)
+        {
+            StartInlineDialogueSafe(Day5BedroomBeforeFloodSequence);
+        }
+        else
+        {
+            if (GameStateManager.Instance != null)
+            {
+                GameStateManager.Instance.SetPuzzleState(FlagDaTroChuyenVanNguyetNgay5, true);
+                GameStateManager.Instance.SaveGameProgress();
+            }
+
             StartDay5FloodNightSequence();
         }
+
+        return true;
     }
 
     private void StartDay5FloodNightSequence()
@@ -1751,13 +1891,46 @@ public class Chapter1Director : MonoBehaviour
             onDark: () =>
             {
                 TeleportRoomInstantSafe(BedroomRoomId);
+                // Ẩn nhân vật thế giới (MainCharacter & Vân Nguyệt) và phủ nền tối 65% lên Phòng Ngủ khi Radio phát cảnh báo
+                SetWorldCharactersVisualVisible(false);
+                SetCutsceneBackdropAlpha(0.65f, 0f);
                 ApplyAudioForStage(Chapter1Stage.Day5_LuQuet, playTransitionSfx: true);
             }
         );
     }
 
+    private void PlayCutsceneOrFallback(string fileName, Action onComplete, bool keepBlackOnFinish = false)
+    {
+        if (CutsceneVideoManager.Instance != null)
+        {
+            CutsceneVideoManager.Instance.PlayCutsceneFromFile(fileName, onComplete, keepBlackOnFinish);
+            return;
+        }
+
+        Debug.LogWarning($"[Chapter1Director] Không tìm thấy CutsceneVideoManager trong Scene — bỏ qua '{fileName}' và tiếp tục ngay để tránh softlock.");
+        onComplete?.Invoke();
+    }
+
     private void ShowCardThenLoadCredits(string title, string subtitle, bool isTrueEnding)
     {
+        // Chỉ phát Video 3 Teaser Chương 2 ở nhánh True/Open Ending (tuyệt đối KHÔNG chạy ở Bad Ending),
+        // thực thi ngay trên SampleScene nơi CutsceneVideoManager hiện diện sẵn trước khi chuyển sang CreditsScene
+        Action proceedToCredits = () =>
+        {
+            if (isTrueEnding)
+            {
+                PlayCutsceneOrFallback(
+                    Chapter2TeaserCutsceneFileName,
+                    () => LoadCreditsSceneSafe(isTrueEnding: true),
+                    keepBlackOnFinish: true
+                );
+            }
+            else
+            {
+                LoadCreditsSceneSafe(isTrueEnding: false);
+            }
+        };
+
         if (StoryCardUIController.Instance != null)
         {
             StoryCardUIController.Instance.ShowCard(
@@ -1765,12 +1938,13 @@ public class Chapter1Director : MonoBehaviour
                 subtitle,
                 holdDuration: -1f,
                 onScreenFullyDark: null,
-                onComplete: () => LoadCreditsSceneSafe(isTrueEnding)
+                onComplete: proceedToCredits,
+                keepBlackOnComplete: true
             );
             return;
         }
 
-        LoadCreditsSceneSafe(isTrueEnding);
+        proceedToCredits.Invoke();
     }
 
     private void LoadCreditsSceneSafe(bool isTrueEnding)
@@ -2001,6 +2175,17 @@ public class Chapter1Director : MonoBehaviour
         if (string.IsNullOrEmpty(roomId))
         {
             return;
+        }
+
+        // Nếu đã rời khỏi Đêm Ngày 5 (hoặc vừa chuyển sang Bờ suối Sáng Ngày 6) -> chắc chắn tắt lớp phủ tối & trả cờ hiển thị nhân vật
+        if (CurrentStage != Chapter1Stage.Day5_LuQuet
+            || (!string.IsNullOrEmpty(boSuoiRoomId) && string.Equals(roomId, boSuoiRoomId, StringComparison.OrdinalIgnoreCase)))
+        {
+            HideCutsceneBackdropImmediate();
+            if (_worldCharactersHiddenForCutscene)
+            {
+                SetWorldCharactersVisualVisible(true);
+            }
         }
 
         // Tự động ẩn MainCharacter trong 2 cảnh ngoại cảnh thuần hội thoại và hiện lại khi vào các phòng biệt thự
@@ -2402,7 +2587,260 @@ public class Chapter1Director : MonoBehaviour
 
     private void SyncMainCharacterVisibilityForRoom(string roomId)
     {
+        if (_worldCharactersHiddenForCutscene && CurrentStage == Chapter1Stage.Day5_LuQuet)
+        {
+            SetMainCharacterVisualVisible(false);
+            return;
+        }
+
         SetMainCharacterVisualVisible(!IsExteriorCutsceneRoom(roomId));
+    }
+
+    /// <summary>
+    /// Bật/tắt chỉ SpriteRenderer (và renderer con như bóng chân) của MainCharacter cùng NPC Vân Nguyệt trong phòng,
+    /// tuyệt đối không tắt GameObject gốc để không ngắt sự kiện/script.
+    /// </summary>
+    private void SetWorldCharactersVisualVisible(bool visible)
+    {
+        _worldCharactersHiddenForCutscene = !visible;
+        SetMainCharacterVisualVisible(visible);
+        SetBedroomNpcVisualVisible(visible);
+
+        if (visible)
+        {
+            RefreshStaticVanNguyetVisibilities();
+        }
+    }
+
+    private void SetBedroomNpcVisualVisible(bool visible)
+    {
+        CacheBedroomNpcVisualsOnce();
+        if (_cachedBedroomNpcRenderers == null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _cachedBedroomNpcRenderers.Length; i++)
+        {
+            if (_cachedBedroomNpcRenderers[i] != null && _cachedBedroomNpcRenderers[i].enabled != visible)
+            {
+                _cachedBedroomNpcRenderers[i].enabled = visible;
+            }
+        }
+    }
+
+    private void CacheBedroomNpcVisualsOnce()
+    {
+        if (_hasAttemptedNpcCache && _cachedBedroomNpcRenderers != null)
+        {
+            return;
+        }
+
+        _hasAttemptedNpcCache = true;
+        List<SpriteRenderer> collected = new List<SpriteRenderer>(8);
+        NpcPoseStateController[] poses = FindObjectsByType<NpcPoseStateController>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        for (int i = 0; i < poses.Length; i++)
+        {
+            if (poses[i] == null) continue;
+            SpriteRenderer[] renderers = poses[i].GetComponentsInChildren<SpriteRenderer>(true);
+            for (int r = 0; r < renderers.Length; r++)
+            {
+                if (renderers[r] != null && !collected.Contains(renderers[r]))
+                {
+                    collected.Add(renderers[r]);
+                }
+            }
+        }
+
+        NpcStoryVisibility[] visibilities = FindObjectsByType<NpcStoryVisibility>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        for (int i = 0; i < visibilities.Length; i++)
+        {
+            if (visibilities[i] == null) continue;
+            SpriteRenderer[] renderers = visibilities[i].GetComponentsInChildren<SpriteRenderer>(true);
+            for (int r = 0; r < renderers.Length; r++)
+            {
+                if (renderers[r] != null && !collected.Contains(renderers[r]))
+                {
+                    collected.Add(renderers[r]);
+                }
+            }
+        }
+
+        _cachedBedroomNpcRenderers = collected.ToArray();
+    }
+
+    // ================= LỚP PHỦ NỀN TỐI CUTSCENE ĐÊM NGÀY 5 (DƯỚI DIALOGUECANVAS) =================
+
+    private void EnsureCutsceneBackdropOverlay()
+    {
+        if (_cutsceneBackdropCanvas != null && _cutsceneBackdropImage != null)
+        {
+            return;
+        }
+
+        int dialogueSortingOrder = ResolveDialogueCanvasSortingOrder();
+        GameObject canvasGO = new GameObject("Day5CutsceneBackdropCanvas", typeof(RectTransform), typeof(Canvas));
+        canvasGO.transform.SetParent(transform, false);
+
+        _cutsceneBackdropCanvas = canvasGO.GetComponent<Canvas>();
+        _cutsceneBackdropCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        _cutsceneBackdropCanvas.overrideSorting = true;
+        // Đặt ngay dưới DialogueCanvas (sortingOrder = dialogueSortingOrder - 1, VD: -1 < 0)
+        // để che phủ hoàn toàn 2D World (Phòng Ngủ) nhưng giữ hộp thoại & chân dung nổi rõ phía trên
+        _cutsceneBackdropCanvas.sortingOrder = dialogueSortingOrder - 1;
+
+        GameObject imgGO = new GameObject("BackdropOverlay", typeof(RectTransform), typeof(Image));
+        imgGO.transform.SetParent(canvasGO.transform, false);
+        RectTransform rt = imgGO.GetComponent<RectTransform>();
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
+
+        _cutsceneBackdropImage = imgGO.GetComponent<Image>();
+        _cutsceneBackdropImage.color = new Color(0f, 0f, 0f, 0f);
+        _cutsceneBackdropImage.raycastTarget = false;
+        canvasGO.SetActive(false);
+    }
+
+    private static int ResolveDialogueCanvasSortingOrder()
+    {
+        if (DialogueManager.Instance != null)
+        {
+            Canvas dlgCanvas = DialogueManager.Instance.GetComponentInParent<Canvas>();
+            if (dlgCanvas == null)
+            {
+                dlgCanvas = DialogueManager.Instance.GetComponentInChildren<Canvas>(true);
+            }
+
+            if (dlgCanvas != null)
+            {
+                return dlgCanvas.sortingOrder;
+            }
+        }
+
+        return 0;
+    }
+
+    private void SetCutsceneBackdropAlpha(float targetAlpha, float fadeDuration)
+    {
+        EnsureCutsceneBackdropOverlay();
+        if (_cutsceneBackdropCanvas == null || _cutsceneBackdropImage == null)
+        {
+            return;
+        }
+
+        // Đồng bộ lại sortingOrder phòng trường hợp DialogueManager khởi tạo sau
+        _cutsceneBackdropCanvas.sortingOrder = ResolveDialogueCanvasSortingOrder() - 1;
+
+        StopBackdropFadeCoroutine();
+        float clampedTarget = Mathf.Clamp01(targetAlpha);
+
+        if (clampedTarget <= 0.001f && fadeDuration <= 0.001f)
+        {
+            _cutsceneBackdropImage.color = new Color(0f, 0f, 0f, 0f);
+            _cutsceneBackdropCanvas.gameObject.SetActive(false);
+            return;
+        }
+
+        if (!_cutsceneBackdropCanvas.gameObject.activeSelf)
+        {
+            _cutsceneBackdropCanvas.gameObject.SetActive(true);
+        }
+
+        if (fadeDuration <= 0.001f || !isActiveAndEnabled)
+        {
+            _cutsceneBackdropImage.color = new Color(0f, 0f, 0f, clampedTarget);
+            return;
+        }
+
+        _backdropFadeCoroutine = StartCoroutine(FadeCutsceneBackdropRoutine(clampedTarget, fadeDuration));
+    }
+
+    private IEnumerator FadeCutsceneBackdropRoutine(float targetAlpha, float duration)
+    {
+        try
+        {
+            float startAlpha = _cutsceneBackdropImage != null ? _cutsceneBackdropImage.color.a : 0f;
+            float elapsed = 0f;
+
+            while (elapsed < duration && _cutsceneBackdropImage != null)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+                float a = Mathf.Lerp(startAlpha, targetAlpha, t);
+                _cutsceneBackdropImage.color = new Color(0f, 0f, 0f, a);
+                yield return null;
+            }
+
+            if (_cutsceneBackdropImage != null)
+            {
+                _cutsceneBackdropImage.color = new Color(0f, 0f, 0f, targetAlpha);
+            }
+
+            if (targetAlpha <= 0.001f && _cutsceneBackdropCanvas != null)
+            {
+                _cutsceneBackdropCanvas.gameObject.SetActive(false);
+            }
+        }
+        finally
+        {
+            _backdropFadeCoroutine = null;
+        }
+    }
+
+    private void HideCutsceneBackdropImmediate()
+    {
+        StopBackdropFadeCoroutine();
+        if (_cutsceneBackdropImage != null)
+        {
+            _cutsceneBackdropImage.color = new Color(0f, 0f, 0f, 0f);
+        }
+
+        if (_cutsceneBackdropCanvas != null && _cutsceneBackdropCanvas.gameObject.activeSelf)
+        {
+            _cutsceneBackdropCanvas.gameObject.SetActive(false);
+        }
+    }
+
+    private void StopBackdropFadeCoroutine()
+    {
+        if (_backdropFadeCoroutine != null)
+        {
+            StopCoroutine(_backdropFadeCoroutine);
+            _backdropFadeCoroutine = null;
+        }
+    }
+
+    private void HandleDialogueLineDisplayed(string dialogueId, int lineIdx, DialogueLine line)
+    {
+        if (CurrentStage != Chapter1Stage.Day5_LuQuet || string.IsNullOrEmpty(dialogueId))
+        {
+            return;
+        }
+
+        if (string.Equals(dialogueId, "ngay_5_dinh_diem_lu_quet", StringComparison.Ordinal))
+        {
+            // Câu 0-1: Radio phát cảnh báo trong Phòng Ngủ tối mờ (65% đen)
+            if (lineIdx <= 1)
+            {
+                SetCutsceneBackdropAlpha(0.65f, 0.25f);
+            }
+            // Câu 2-3 ("[RẦM! Mặt đất rung chuyển dữ dội...]"): phủ đen đặc 96% che hẳn Phòng Ngủ nguyên vẹn
+            else if (lineIdx < 4)
+            {
+                SetCutsceneBackdropAlpha(0.96f, 0.30f);
+            }
+            // Câu 4 trở đi ("[Bạn bế Vân Nguyệt chui qua khung cửa sổ vỡ...]"): đen tuyệt đối 100% nổi bật chân dung & hộp thoại lũ quét
+            else
+            {
+                SetCutsceneBackdropAlpha(1.0f, 0.25f);
+            }
+        }
+        else if (string.Equals(dialogueId, "end_scene_lu_quet", StringComparison.Ordinal))
+        {
+            SetCutsceneBackdropAlpha(1.0f, 0f);
+        }
     }
 
     private bool IsExteriorCutsceneRoom(string roomId)
@@ -2466,6 +2904,7 @@ public class Chapter1Director : MonoBehaviour
         {
             _subscribedDialogueManager = DialogueManager.Instance;
             _subscribedDialogueManager.OnDialogueStarted += HandleDialogueStarted;
+            _subscribedDialogueManager.OnDialogueLineDisplayed += HandleDialogueLineDisplayed;
             _subscribedDialogueManager.OnDialogueSequenceEnded += HandleDialogueEnded;
         }
     }
@@ -2475,6 +2914,7 @@ public class Chapter1Director : MonoBehaviour
         if (_subscribedDialogueManager != null)
         {
             _subscribedDialogueManager.OnDialogueStarted -= HandleDialogueStarted;
+            _subscribedDialogueManager.OnDialogueLineDisplayed -= HandleDialogueLineDisplayed;
             _subscribedDialogueManager.OnDialogueSequenceEnded -= HandleDialogueEnded;
             _subscribedDialogueManager = null;
         }
@@ -2635,6 +3075,12 @@ public class Chapter1Director : MonoBehaviour
 
     private void HandleSaveLoaded()
     {
+        HideCutsceneBackdropImmediate();
+        if (_worldCharactersHiddenForCutscene)
+        {
+            SetWorldCharactersVisualVisible(true);
+        }
+        SyncMainCharacterVisibilityForCurrentRoom();
         SyncEscortFollowerStateFromGameState();
     }
 

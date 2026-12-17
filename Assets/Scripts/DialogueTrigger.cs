@@ -17,6 +17,9 @@ public class DialogueTrigger : MonoBehaviour
     [Tooltip("Phím dùng để tương tác khi đứng gần")]
     [SerializeField] private KeyCode interactKey = PCInputBindings.InteractKey;
 
+    [Tooltip("Tầm tương tác tối đa (World Units) tính từ MainCharacter tới điểm gần nhất trên Collider2D.")]
+    [SerializeField] private float maxInteractDistance = InteractionRangeUtility.DefaultMaxInteractDistance;
+
     [Header("Nhãn gợi ý nổi & Ẩn Placeholder")]
     [Tooltip("Nội dung hiển thị trên nhãn [E] nổi (VD: Kiểm tra Két sắt). Để trống sẽ tự suy ra từ tên vật thể.")]
     [SerializeField] private string customPromptLabel = string.Empty;
@@ -145,6 +148,11 @@ public class DialogueTrigger : MonoBehaviour
     /// <summary>Gọi đoạn thoại mặc định theo trường sequenceID cấu hình trên Inspector.</summary>
     public void PlayDialogue()
     {
+        if (!InteractionRangeUtility.CheckRangeOrNotifyTooFar(this, maxInteractDistance, isPlayerInRange))
+        {
+            return;
+        }
+
         PlaySequence(sequenceID);
     }
 

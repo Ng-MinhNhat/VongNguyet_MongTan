@@ -24,6 +24,31 @@ public static class PCInputBindings
     public const KeyCode CancelPauseKey = KeyCode.Escape;
     public const KeyCode AdvanceDialogueKey = KeyCode.Space;
 
+    /// <summary>Một dòng mô tả phím tắt PC dùng chung cho cả MainMenu và PauseCanvas (DRY).</summary>
+    public readonly struct ShortcutGuideEntry
+    {
+        public readonly string KeyLabel;
+        public readonly string Description;
+
+        public ShortcutGuideEntry(string keyLabel, string description)
+        {
+            KeyLabel = keyLabel;
+            Description = description;
+        }
+    }
+
+    /// <summary>Bảng phím tắt PC chuẩn duy nhất dùng chung cho PauseCanvas và MainMenu (không dùng glyph mũi tên đặc biệt dễ lỗi font).</summary>
+    public static readonly ShortcutGuideEntry[] ShortcutGuideEntries =
+    {
+        new ShortcutGuideEntry("A / D  (hoặc  ← / →)", "Di chuyển"),
+        new ShortcutGuideEntry("F  /  Chuột trái", "Tương tác / Xác nhận lựa chọn thoại"),
+        new ShortcutGuideEntry("W / S  (hoặc  ↑ / ↓)", "Chọn phương án hội thoại"),
+        new ShortcutGuideEntry("Space", "Tiến thoại / Bỏ qua cắt cảnh"),
+        new ShortcutGuideEntry("B", "Mở / Đóng Túi đồ"),
+        new ShortcutGuideEntry("T", "Bật / Tắt Đèn pin"),
+        new ShortcutGuideEntry("Esc", "Đóng bảng đang mở / Tạm dừng")
+    };
+
     /// <summary>True ở frame người chơi vừa bấm phím tương tác (F).</summary>
     public static bool WasInteractKeyPressed()
     {

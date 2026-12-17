@@ -70,6 +70,17 @@ public class SettingsUIController : MonoBehaviour
 
     private AudioManager _subscribedAudioManager;
     private bool _areListenersRegistered;
+    private GameObject _pcControlsGuidePanel;
+
+    private const string PcControlsGuideTitle = "ĐIỀU KHIỂN (PC)";
+    private const string PcControlsGuideBody =
+        "<color=#E4B25A><b>A / D</b></color> (hoặc <color=#E4B25A><b>← / →</b></color>): Di chuyển\n" +
+        "<color=#E4B25A><b>F</b></color> / <color=#E4B25A><b>Chuột trái</b></color>: Tương tác (khi lại gần) / Xác nhận lựa chọn thoại\n" +
+        "<color=#E4B25A><b>W / S</b></color> (hoặc <color=#E4B25A><b>↑ / ↓</b></color>): Di chuyển giữa các lựa chọn thoại\n" +
+        "<color=#E4B25A><b>Space</b></color>: Tiến thoại / Bỏ qua cắt cảnh\n" +
+        "<color=#E4B25A><b>B</b></color>: Mở / Đóng Túi đồ\n" +
+        "<color=#E4B25A><b>T</b></color>: Bật / Tắt Đèn pin\n" +
+        "<color=#E4B25A><b>Esc</b></color>: Đóng bảng đang mở / Tạm dừng (Pause Menu)";
 
     private void Awake()
     {
@@ -158,6 +169,7 @@ public class SettingsUIController : MonoBehaviour
         TrySubscribeAudioManager();
         SyncUIFromAudioManager();
         displaySettingsBinder?.RefreshLabels();
+        EnsurePCControlsGuidePanel();
 
         SetGameObjectActiveSafe(panelRoot, true);
         IsOpen = true;
@@ -343,16 +355,108 @@ public class SettingsUIController : MonoBehaviour
         label.SetText("{0}%", percent);
     }
 
+    private void EnsurePCControlsGuidePanel()
+    {
+        if (panelRoot == null)
+        {
+            return;
+        }
+
+#if UNITY_ANDROID || UNITY_IOS
+        if (_pcControlsGuidePanel != null)
+        {
+            _pcControlsGuidePanel.SetActive(false);
+        }
+        return;
+#else
+        if (Application.isMobilePlatform)
+        {
+            if (_pcControlsGuidePanel != null)
+            {
+                _pcControlsGuidePanel.SetActive(false);
+            }
+            return;
+        }
+
+        if (_pcControlsGuidePanel != null)
+        {
+            return;
+        }
+
+        Transform existing = panelRoot.transform.Find("PCControlsGuidePanel");
+        if (existing != null)
+        {
+            _pcControlsGuidePanel = existing.gameObject;
+            return;
+        }
+
+        TMP_FontAsset sharedFont = masterValueText != null && masterValueText.font != null
+            ? masterValueText.font
+            : TMP_Settings.defaultFontAsset;
+
+        GameObject guidePanel = new GameObject("PCControlsGuidePanel", typeof(RectTransform), typeof(Image), typeof(Outline));
+        guidePanel.layer = panelRoot.layer;
+        guidePanel.transform.SetParent(panelRoot.transform, false);
+
+        RectTransform rt = guidePanel.GetComponent<RectTransform>();
+        rt.anchorMin = new Vector2(1f, 0.5f);
+        rt.anchorMax = new Vector2(1f, 0.5f);
+        rt.pivot = new Vector2(1f, 0.5f);
+        rt.anchoredPosition = new Vector2(-42f, 0f);
+        rt.sizeDelta = new Vector2(460f, 430f);
+
+        Image bg = guidePanel.GetComponent<Image>();
+        bg.color = new Color(0.095f, 0.084f, 0.073f, 0.94f);
+        bg.raycastTarget = true;
+
+        Outline outline = guidePanel.GetComponent<Outline>();
+        outline.effectColor = new Color(0.431f, 0.353f, 0.259f, 0.88f);
+        outline.effectDistance = new Vector2(1.5f, -1.5f);
+
+        // Tiêu đề "ĐIỀU KHIỂN (PC)"
+        GameObject titleGO = new GameObject("TitleText", typeof(RectTransform), typeof(TextMeshProUGUI));
+        titleGO.layer = panelRoot.layer;
+        titleGO.transform.SetParent(guidePanel.transform, false);
+        RectTransform titleRt = titleGO.GetComponent<RectTransform>();
+        titleRt.anchorMin = new Vector2(0f, 1f);
+        titleRt.anchorMax = new Vector2(1f, 1f);
+        titleRt.pivot = new Vector2(0.5f, 1f);
+        titleRt.anchoredPosition = new Vector2(0f, -20f);
+        titleRt.sizeDelta = new Vector2(-40f, 38f);
+        TextMeshProUGUI titleTmp = titleGO.GetComponent<TextMeshProUGUI>();
+        if (sharedFont != null) titleTmp.font = sharedFont;
+        titleTmp.text = PcControlsGuideTitle;
+        titleTmp.fontSize = 24f;
+        titleTmp.fontStyle = FontStyles.Bold;
+        titleTmp.alignment = TextAlignmentOptions.Center;
+        titleTmp.color = new Color(0.761f, 0.576f, 0.294f, 1f);
+        titleTmp.raycastTarget = false;
+
+        // Nội dung danh sách phím tắt PC đồng bộ từ PCInputBindings.cs
+        GameObject bodyGO = new GameObject("ControlsListText", typeof(RectTransform), typeof(TextMeshProUGUI));
+        bodyGO.layer = panelRoot.layer;
+        bodyGO.transform.SetParent(guidePanel.transform, false);
+        RectTransform bodyRt = bodyGO.GetComponent<RectTransform>();
+        bodyRt.anchorMin = Vector2.zero;
+        bodyRt.anchorMax = Vector2.one;
+        bodyRt.offsetMin = new Vector2(24f, 20f);
+        bodyRt.offsetMax = new Vector2(-24f, -68f);
+        TextMeshProUGUI bodyTmp = bodyGO.GetComponent<TextMeshProUGUI>();
+        if (sharedFont != null) bodyTmp.font = sharedFont;
+        bodyTmp.text = PcControlsGuideBody;
+        bodyTmp.fontSize = 18.5f;
+        bodyTmp.lineSpacing = 14f;
+        bodyTmp.alignment = TextAlignmentOptions.TopLeft;
+        bodyTmp.color = new Color(0.918f, 0.878f, 0.800f, 1f);
+        bodyTmp.raycastTarget = false;
+
+        _pcControlsGuidePanel = guidePanel;
+#endif
+    }
+
     private static bool WasEscapeKeyPressed()
     {
-#if ENABLE_INPUT_SYSTEM
-        Keyboard keyboard = Keyboard.current;
-        return keyboard != null && keyboard.escapeKey.wasPressedThisFrame;
-#elif ENABLE_LEGACY_INPUT_MANAGER
-        return Input.GetKeyDown(KeyCode.Escape);
-#else
-        return false;
-#endif
+        return PCInputBindings.WasCancelPauseKeyPressed();
     }
 
     private static void SetGameObjectActiveSafe(GameObject target, bool active)

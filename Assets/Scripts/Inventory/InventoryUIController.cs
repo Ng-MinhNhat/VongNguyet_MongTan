@@ -198,6 +198,9 @@ public class InventoryUIController : MonoBehaviour
 
     private void Update()
     {
+        // Đồng bộ ẩn/hiện nút Túi đồ & khung vật phẩm đang cầm trên HUD (0-GC, ẩn hoàn toàn khi chuyển ngày / cắt cảnh / hội thoại)
+        UpdateHudInventoryVisibility();
+
         // Chặn phím tắt Kho đồ (B) khi đang ở MainMenu, Pause, Hội thoại, Cutscene hoặc bất kỳ Mini-game nào đang mở
         if (string.Equals(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name, "MainMenu", System.StringComparison.OrdinalIgnoreCase))
         {
@@ -224,12 +227,27 @@ public class InventoryUIController : MonoBehaviour
             return;
         }
 
+        if (NewGameControlsOverlay.IsAnyOpen)
+        {
+            return;
+        }
+
         if (VideoCutsceneController.Instance != null && VideoCutsceneController.Instance.IsPlaying)
         {
             return;
         }
 
-        // Chặn phím tắt Kho đồ khi đang mở mini-game Hộp cầu chì, Tủ thuốc hoặc Hộp đèn soi phim
+        if (CutsceneVideoManager.Instance != null && CutsceneVideoManager.Instance.IsPlaying)
+        {
+            return;
+        }
+
+        if (SettingsUIController.Instance != null && SettingsUIController.Instance.IsOpen)
+        {
+            return;
+        }
+
+        // Chặn phím tắt Kho đồ khi đang mở mini-game Hộp cầu chì, Tủ thuốc, Hộp đèn soi phim hoặc Radio
         if (FuseBoxUIController.Instance != null && FuseBoxUIController.Instance.IsOpen)
         {
             return;
@@ -241,6 +259,11 @@ public class InventoryUIController : MonoBehaviour
         }
 
         if (LightboxClueUIController.Instance != null && LightboxClueUIController.Instance.IsOpen)
+        {
+            return;
+        }
+
+        if (RadioTunerUIController.Instance != null && RadioTunerUIController.Instance.IsOpen)
         {
             return;
         }
@@ -454,6 +477,11 @@ public class InventoryUIController : MonoBehaviour
         }
 
         if (StoryCardUIController.Instance != null && StoryCardUIController.Instance.IsShowing)
+        {
+            return;
+        }
+
+        if (NewGameControlsOverlay.IsAnyOpen)
         {
             return;
         }
@@ -733,9 +761,19 @@ public class InventoryUIController : MonoBehaviour
             bool hasIcon = itemData.icon != null;
             detailIconImage.sprite = itemData.icon;
             detailIconImage.preserveAspect = true;
-            if (hasIcon && !detailIconImage.gameObject.activeSelf)
+            if (hasIcon)
             {
-                detailIconImage.gameObject.SetActive(true);
+                if (!detailIconImage.gameObject.activeSelf)
+                {
+                    detailIconImage.gameObject.SetActive(true);
+                }
+
+                Color iconColor = detailIconImage.color;
+                if (iconColor.a < 0.99f)
+                {
+                    iconColor.a = 1f;
+                    detailIconImage.color = iconColor;
+                }
             }
 
             detailIconImage.enabled = hasIcon;
@@ -1073,12 +1111,48 @@ public class InventoryUIController : MonoBehaviour
             bool hasIcon = itemData.icon != null;
             equippedHudIcon.sprite = itemData.icon;
             equippedHudIcon.preserveAspect = true;
-            if (hasIcon && !equippedHudIcon.gameObject.activeSelf)
+            if (hasIcon)
             {
-                equippedHudIcon.gameObject.SetActive(true);
+                if (!equippedHudIcon.gameObject.activeSelf)
+                {
+                    equippedHudIcon.gameObject.SetActive(true);
+                }
+
+                Color iconColor = equippedHudIcon.color;
+                if (iconColor.a < 0.99f)
+                {
+                    iconColor.a = 1f;
+                    equippedHudIcon.color = iconColor;
+                }
             }
 
             equippedHudIcon.enabled = hasIcon;
+        }
+    }
+
+    private void UpdateHudInventoryVisibility()
+    {
+        bool isBlocked =
+            (GameStateManager.Instance != null && GameStateManager.Instance.CurrentState != GameState.FreeRoam)
+            || (DialogueManager.Instance != null && DialogueManager.Instance.IsDialogueActive)
+            || (StoryCardUIController.Instance != null && StoryCardUIController.Instance.IsShowing)
+            || (CutsceneVideoManager.Instance != null && CutsceneVideoManager.Instance.IsPlaying)
+            || (VideoCutsceneController.Instance != null && VideoCutsceneController.Instance.IsPlaying)
+            || (RoomTransitionManager.Instance != null && (RoomTransitionManager.Instance.IsTransitioning || RoomTransitionManager.Instance.IsScreenBlack))
+            || (PauseMenuController.Instance != null && PauseMenuController.Instance.IsPaused)
+            || (SettingsUIController.Instance != null && SettingsUIController.Instance.IsOpen)
+            || NewGameControlsOverlay.IsAnyOpen;
+
+        bool showBagButton = !isBlocked;
+        if (openBagButton != null)
+        {
+            SetGameObjectActiveSafe(openBagButton.gameObject, showBagButton);
+        }
+
+        if (equippedHudRoot != null)
+        {
+            bool shouldShowEquipped = !isBlocked && !string.IsNullOrEmpty(EquippedItemId);
+            SetGameObjectActiveSafe(equippedHudRoot, shouldShowEquipped);
         }
     }
 

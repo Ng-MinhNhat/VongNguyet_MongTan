@@ -29,6 +29,9 @@ public class CutsceneVideoManager : MonoBehaviour
     /// <summary>Frame cuối cùng cutscene kết thúc — dùng để PauseMenuController chống mở nhầm cùng frame.</summary>
     public int LastClosedFrame { get; private set; } = -1;
 
+    /// <summary>Sự kiện phát khi trạng thái phát video cắt cảnh thay đổi (ẩn/hiện HUD đồng bộ 0-GC).</summary>
+    public event Action<bool> OnPlaybackStateChanged;
+
     [Header("Thành phần hiển thị uGUI & VideoPlayer")]
     [Tooltip("Panel gốc phủ toàn màn hình màu đen chặn Raycast (ẩn mặc định khi khởi động).")]
     [SerializeField] private GameObject panelRoot;
@@ -82,6 +85,7 @@ public class CutsceneVideoManager : MonoBehaviour
     private bool _videoEventsSubscribed;
     private bool _skipListenerRegistered;
     private bool _audioSettingsSubscribed;
+    private bool _keepBlackOnFinish;
 
     private Coroutine _playbackCoroutine;
     private Coroutine _skipRevealCoroutine;
@@ -125,13 +129,28 @@ public class CutsceneVideoManager : MonoBehaviour
         }
     }
 
+    private void Update()
+    {
+        // Hỗ trợ phím Space (PCInputBindings.AdvanceDialogueKey) để bỏ qua cắt cảnh sau khi nút Skip đã mở khóa (1.5s)
+        if (!IsPlaying || _isFinishing || !_isSkipUnlocked)
+        {
+            return;
+        }
+
+        if (PCInputBindings.WasAdvanceDialogueKeyPressed())
+        {
+            SkipCutscene();
+        }
+    }
+
     // ================= API CÔNG KHAI =================
 
     /// <summary>
     /// Phát video cutscene từ tệp .mp4 đặt trong Assets/StreamingAssets/Cutscenes/{fileName} (VideoSource.Url).
     /// Tự động gọi onComplete ngay lập tức nếu thiếu tệp hoặc phát lỗi để chống softlock tuyệt đối.
+    /// Đặt <paramref name="keepBlackOnFinish"/> = true khi nối thẳng sang StoryCard hoặc Scene mới để giữ màn hình đen đặc (Alpha == 1f) không chớp phòng cũ.
     /// </summary>
-    public void PlayCutsceneFromFile(string fileName, Action onComplete = null)
+    public void PlayCutsceneFromFile(string fileName, Action onComplete = null, bool keepBlackOnFinish = false)
     {
         if (string.IsNullOrWhiteSpace(fileName))
         {
@@ -155,14 +174,14 @@ public class CutsceneVideoManager : MonoBehaviour
 #endif
 
         string videoUrl = BuildPlatformVideoUrl(fullPath);
-        BeginCutsceneInternal(useUrl: true, videoUrl: videoUrl, clip: null, onComplete: onComplete);
+        BeginCutsceneInternal(useUrl: true, videoUrl: videoUrl, clip: null, onComplete: onComplete, keepBlackOnFinish: keepBlackOnFinish);
     }
 
     /// <summary>
     /// Phát video cutscene từ một VideoClip kéo thả trực tiếp trong Inspector/Script.
     /// Tự động gọi onComplete ngay lập tức nếu clip bị null để chống softlock tuyệt đối.
     /// </summary>
-    public void PlayCutscene(VideoClip clip, Action onComplete = null)
+    public void PlayCutscene(VideoClip clip, Action onComplete = null, bool keepBlackOnFinish = false)
     {
         if (clip == null)
         {
@@ -171,7 +190,7 @@ public class CutsceneVideoManager : MonoBehaviour
             return;
         }
 
-        BeginCutsceneInternal(useUrl: false, videoUrl: string.Empty, clip: clip, onComplete: onComplete);
+        BeginCutsceneInternal(useUrl: false, videoUrl: string.Empty, clip: clip, onComplete: onComplete, keepBlackOnFinish: keepBlackOnFinish);
     }
 
     /// <summary>Bỏ qua video hiện tại (gắn với nút 'Bỏ qua >>').</summary>
@@ -187,7 +206,7 @@ public class CutsceneVideoManager : MonoBehaviour
 
     // ================= LUỒNG PHÁT & DỌN DẸP CHỐNG SOFTLOCK =================
 
-    private void BeginCutsceneInternal(bool useUrl, string videoUrl, VideoClip clip, Action onComplete)
+    private void BeginCutsceneInternal(bool useUrl, string videoUrl, VideoClip clip, Action onComplete, bool keepBlackOnFinish)
     {
         // Đảm bảo mọi trạng thái cũ (nếu gọi đè) được dọn gọn trước khi phát video mới
         StopAllManagedCoroutines();
@@ -202,22 +221,23 @@ public class CutsceneVideoManager : MonoBehaviour
         }
 
         _onCompleteCallback = onComplete;
+        _keepBlackOnFinish = keepBlackOnFinish;
         _isFinishing = false;
         _isPrepared = false;
         _isSkipUnlocked = false;
         IsPlaying = true;
 
-        // 1. Khóa di chuyển/tương tác phòng (GameState.Cutscene) và tạm dừng BGM/Ambience của AudioManager
+        // 1. Khóa di chuyển/tương tác phòng (GameState.Cutscene), ẩn toàn bộ HUD và tạm dừng BGM/Ambience
+        InteractionPromptUI.HideAllImmediate();
         LockGameplayAndPauseAudio();
+        OnPlaybackStateChanged?.Invoke(true);
 
         // 2. Cấp phát mới RenderTexture 1920x1080 sạch màu đen và gắn vào VideoPlayer + RawImage chuẩn 16:9
         AllocateCleanRenderTexture(DefaultRenderWidth, DefaultRenderHeight);
         ConfigureVideoPlayerForPlayback(useUrl, videoUrl, clip);
         SubscribeVideoEvents();
 
-        // 3. Bật Canvas phủ đen chặn Raycast, ẩn & khóa nút Skip trong 1.5s đầu
-        SetGameObjectActiveSafe(panelRoot, true);
-        SetCanvasGroupState(panelCanvasGroup, alpha: 0f, interactable: true, blocksRaycasts: true);
+        // 3. Ẩn & khóa nút Skip trong 1.5s đầu; chỉ hiện lớp video sau khi FadeToBlack đạt Alpha == 1f
         SetCanvasGroupState(skipCanvasGroup, alpha: 0f, interactable: false, blocksRaycasts: false);
         if (skipButton != null)
         {
@@ -232,8 +252,28 @@ public class CutsceneVideoManager : MonoBehaviour
 
     private IEnumerator PrepareAndPlayRoutine()
     {
-        // Fade-in nền đen phủ toàn màn hình
-        yield return FadeCanvasGroupRoutine(panelCanvasGroup, 0f, 1f, fadeInDuration);
+        RoomTransitionManager rtm = RoomTransitionManager.Instance;
+        if (rtm != null)
+        {
+            // Phủ đen đặc hoàn toàn trên TransitionCanvas (sortingOrder cao nhất) trước khi bật lớp video
+            if (!rtm.IsScreenBlack)
+            {
+                yield return rtm.FadeToBlackRoutine(fadeInDuration);
+            }
+            else
+            {
+                rtm.SetScreenBlackImmediate(true);
+            }
+
+            SetGameObjectActiveSafe(panelRoot, true);
+            SetCanvasGroupState(panelCanvasGroup, alpha: 1f, interactable: true, blocksRaycasts: true);
+        }
+        else
+        {
+            SetGameObjectActiveSafe(panelRoot, true);
+            SetCanvasGroupState(panelCanvasGroup, alpha: 0f, interactable: true, blocksRaycasts: true);
+            yield return FadeCanvasGroupRoutine(panelCanvasGroup, 0f, 1f, fadeInDuration);
+        }
 
         // Bắt đầu nạp trước video và chờ prepareCompleted (kèm giới hạn timeout chống treo)
         videoPlayer.Prepare();
@@ -267,6 +307,12 @@ public class CutsceneVideoManager : MonoBehaviour
 
         SyncVideoAudioVolume();
         videoPlayer.Play();
+
+        if (rtm != null)
+        {
+            // Hạ lớp phủ đen trên cùng để lộ khung hình video đang phát mượt mà
+            yield return rtm.FadeFromBlackRoutine(fadeInDuration);
+        }
 
         // Chờ skipShowDelay (1.5s) rồi hiện mượt nút 'Bỏ qua >>'
         StopCoroutineSafe(ref _skipRevealCoroutine);
@@ -354,9 +400,51 @@ public class CutsceneVideoManager : MonoBehaviour
     private IEnumerator FadeOutAndCleanupRoutine()
     {
         float duration = Mathf.Max(0f, fadeOutDuration);
-        float startAlpha = panelCanvasGroup != null ? panelCanvasGroup.alpha : 1f;
         float startAudioVol = videoAudioSource != null ? videoAudioSource.volume : 0f;
+        RoomTransitionManager rtm = RoomTransitionManager.Instance;
 
+        if (rtm != null)
+        {
+            // Bước 1-2: Phủ đen đặc TransitionCanvas lên Alpha == 1f đồng thời hạ âm lượng video (tuyệt đối không lộ phòng cũ)
+            Coroutine audioFade = null;
+            if (videoAudioSource != null && startAudioVol > 0f && duration > 0f)
+            {
+                audioFade = StartCoroutine(FadeVideoAudioVolumeRoutine(startAudioVol, 0f, duration));
+            }
+
+            yield return rtm.FadeToBlackRoutine(duration);
+
+            if (audioFade != null)
+            {
+                StopCoroutine(audioFade);
+            }
+
+            if (videoAudioSource != null)
+            {
+                videoAudioSource.volume = 0f;
+            }
+
+            // Bước 3: CHỈ KHI màn hình đã đen đặc (Alpha == 1f) mới dừng và tắt hoàn toàn lớp video cắt cảnh
+            bool keepBlack = _keepBlackOnFinish;
+            _finishCoroutine = null;
+            CleanupVideoLayerOnly(resumeGameState: !keepBlack);
+
+            Action callback = _onCompleteCallback;
+            _onCompleteCallback = null;
+            callback?.Invoke();
+
+            // Bước 4-5: Nếu không nối sang StoryCard / Scene mới thì mới FadeFromBlack (1 -> 0) và hiện lại HUD
+            if (!keepBlack)
+            {
+                yield return rtm.FadeFromBlackRoutine(duration);
+            }
+
+            OnPlaybackStateChanged?.Invoke(false);
+            yield break;
+        }
+
+        // Fallback khi Scene test không có RoomTransitionManager
+        float startAlpha = panelCanvasGroup != null ? panelCanvasGroup.alpha : 1f;
         if (duration > 0f && startAlpha > 0.001f)
         {
             float elapsed = 0f;
@@ -382,7 +470,27 @@ public class CutsceneVideoManager : MonoBehaviour
         CompleteCleanupAndInvokeCallbackImmediate();
     }
 
-    private void CompleteCleanupAndInvokeCallbackImmediate()
+    private IEnumerator FadeVideoAudioVolumeRoutine(float fromVol, float toVol, float duration)
+    {
+        float elapsed = 0f;
+        while (elapsed < duration)
+        {
+            elapsed += Time.unscaledDeltaTime;
+            if (videoAudioSource != null)
+            {
+                videoAudioSource.volume = Mathf.Lerp(fromVol, toVol, Mathf.Clamp01(elapsed / duration));
+            }
+
+            yield return null;
+        }
+
+        if (videoAudioSource != null)
+        {
+            videoAudioSource.volume = toVol;
+        }
+    }
+
+    private void CleanupVideoLayerOnly(bool resumeGameState)
     {
         if (videoPlayer != null)
         {
@@ -397,20 +505,51 @@ public class CutsceneVideoManager : MonoBehaviour
             videoAudioSource.Stop();
         }
 
-        // Giải phóng RenderTexture chống rò rỉ VRAM
         ReleaseRenderTextureSafe();
         ResetVisualStateImmediate();
 
-        // Mở khóa ESC & khôi phục trạng thái điều khiển + BGM/Ambience
         IsPlaying = false;
         _isFinishing = false;
+        _keepBlackOnFinish = false;
         LastClosedFrame = Time.frameCount;
 
-        UnlockGameplayAndResumeAudio();
+        if (_didPauseBackgroundAudio)
+        {
+            _didPauseBackgroundAudio = false;
+            if (AudioManager.Instance != null)
+            {
+                AudioManager.Instance.ResumeBackgroundAudio();
+            }
+        }
+
+        if (resumeGameState)
+        {
+            if (_hasCapturedPreviousGameState)
+            {
+                _hasCapturedPreviousGameState = false;
+                if (GameStateManager.Instance != null)
+                {
+                    bool dialogueActive = DialogueManager.Instance != null && DialogueManager.Instance.IsDialogueActive;
+                    GameStateManager.Instance.ChangeState(dialogueActive ? GameState.Cutscene : _previousGameState);
+                }
+            }
+        }
+        else
+        {
+            // Giữ nguyên trạng thái khóa GameState.Cutscene cho StoryCard / Scene kế tiếp
+            _hasCapturedPreviousGameState = false;
+        }
+    }
+
+    private void CompleteCleanupAndInvokeCallbackImmediate()
+    {
+        bool keepBlack = _keepBlackOnFinish;
+        CleanupVideoLayerOnly(resumeGameState: !keepBlack);
 
         Action callback = _onCompleteCallback;
         _onCompleteCallback = null;
         callback?.Invoke();
+        OnPlaybackStateChanged?.Invoke(false);
     }
 
     // ================= SỰ KIỆN VIDEOPLAYER =================

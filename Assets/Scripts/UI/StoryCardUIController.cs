@@ -19,6 +19,9 @@ public class StoryCardUIController : MonoBehaviour
     /// <summary>True khi bảng Title Card đang trong quá trình hiện (Fade In / Hold / Fade Out).</summary>
     public bool IsShowing { get; private set; }
 
+    /// <summary>Sự kiện phát mỗi khi trạng thái hiển thị của StoryCard thay đổi (ẩn/hiện HUD đồng bộ 0-GC).</summary>
+    public event Action<bool> OnVisibilityChanged;
+
     [Header("Thành phần hiển thị uGUI & TextMeshPro")]
     [Tooltip("Panel gốc phủ toàn màn hình màu đen của Story Card (ẩn mặc định khi khởi động; đặt tách khỏi GameObject gắn script này).")]
     [SerializeField] private GameObject panelRoot;
@@ -96,14 +99,17 @@ public class StoryCardUIController : MonoBehaviour
     // ================= API CÔNG KHAI =================
 
     /// <summary>
-    /// Chiếu bảng chuyển mốc thời gian: Fade In (0->1) -> Giữ (holdDuration) -> Gọi onScreenFullyDark -> Fade Out (1->0) -> Gọi onComplete.
+    /// Chiếu bảng chuyển mốc thời gian theo đúng thứ tự chống chớp hình:
+    /// 1) Khóa điều khiển & ẩn HUD -> 2) FadeToBlack (Alpha == 1f) -> 3) Gọi onScreenFullyDark & bật thẻ ngày
+    /// -> 4) Giữ nền đen kín suốt thời gian hiện thẻ -> 5) Tắt thẻ ngày tại Alpha == 1f rồi mới FadeFromBlack (trừ khi keepBlackOnComplete == true).
     /// </summary>
     public void ShowCard(
         string title,
         string subtitle,
         float holdDuration = -1f,
         Action onScreenFullyDark = null,
-        Action onComplete = null)
+        Action onComplete = null,
+        bool keepBlackOnComplete = false)
     {
         // Dừng hiệu ứng cũ nếu đang chạy dở trước khi bắt đầu thẻ mới
         StopActiveCardCoroutine();
@@ -123,7 +129,7 @@ public class StoryCardUIController : MonoBehaviour
         }
 
         float resolvedHold = holdDuration < 0f ? Mathf.Max(0f, defaultHoldDuration) : Mathf.Max(0f, holdDuration);
-        _cardCoroutine = StartCoroutine(ShowCardRoutine(resolvedHold, onScreenFullyDark, onComplete));
+        _cardCoroutine = StartCoroutine(ShowCardRoutine(resolvedHold, onScreenFullyDark, onComplete, keepBlackOnComplete));
     }
 
     /// <summary>
@@ -157,6 +163,8 @@ public class StoryCardUIController : MonoBehaviour
         Action onComplete)
     {
         IsShowing = true;
+        OnVisibilityChanged?.Invoke(true);
+        InteractionPromptUI.HideAllImmediate();
         SetGameObjectActiveSafe(panelRoot, true);
 
         if (titleText != null) SetGameObjectActiveSafe(titleText.gameObject, false);
@@ -267,48 +275,109 @@ public class StoryCardUIController : MonoBehaviour
         {
             onComplete?.Invoke();
         }
+
+        OnVisibilityChanged?.Invoke(false);
     }
 
-    private IEnumerator ShowCardRoutine(float holdDuration, Action onScreenFullyDark, Action onComplete)
+    private IEnumerator ShowCardRoutine(float holdDuration, Action onScreenFullyDark, Action onComplete, bool keepBlackOnComplete)
     {
+        // Bước 1: Khóa điều khiển người chơi và ẩn toàn bộ HUD tương tác ngay trước khi Fade
         IsShowing = true;
-        SetGameObjectActiveSafe(panelRoot, true);
-
-        if (canvasGroup != null)
+        OnVisibilityChanged?.Invoke(true);
+        InteractionPromptUI.HideAllImmediate();
+        if (GameStateManager.Instance != null)
         {
-            canvasGroup.alpha = 0f;
-            canvasGroup.blocksRaycasts = true;
-            canvasGroup.interactable = true;
+            GameStateManager.Instance.ChangeState(GameState.Cutscene);
         }
 
         bool completedNormally = false;
+        RoomTransitionManager rtm = RoomTransitionManager.Instance;
 
         // Khối try/finally bảo đảm luôn tắt panelRoot, mở khóa blocksRaycasts và IsShowing = false chống Softlock
         try
         {
             float fadeDuration = Mathf.Max(0f, defaultFadeDuration);
 
-            // 1. Fade In: alpha 0 -> 1 dùng Time.unscaledDeltaTime (không cấp phát new WaitForSeconds)
-            yield return FadeCanvasAlpha(0f, 1f, fadeDuration);
-
-            // 2. Giữ màn hình đen hoàn toàn trong holdDuration
-            if (holdDuration > 0f)
+            if (rtm != null)
             {
-                float elapsed = 0f;
-                while (elapsed < holdDuration)
+                // Bước 2: Chạy FadeToBlack trên TransitionCanvas (sortingOrder cao nhất) và chờ đến khi Alpha == 1f tuyệt đối
+                if (!rtm.IsScreenBlack)
                 {
-                    elapsed += Time.unscaledDeltaTime;
-                    yield return null;
+                    yield return rtm.FadeToBlackRoutine(fadeDuration);
                 }
+                else
+                {
+                    rtm.SetScreenBlackImmediate(true);
+                }
+
+                // Bước 3: CHỈ KHI màn hình đã đen đặc (Alpha == 1f) mới đổi phòng, dịch chuyển nhân vật, cập nhật cờ và bật thẻ ngày
+                onScreenFullyDark?.Invoke();
+
+                SetGameObjectActiveSafe(panelRoot, true);
+                if (canvasGroup != null)
+                {
+                    canvasGroup.alpha = 1f;
+                    canvasGroup.blocksRaycasts = true;
+                    canvasGroup.interactable = true;
+                }
+
+                // Hạ màn phủ trên (1 -> 0) để lộ chữ thẻ ngày trên nền đen kín 100% của StoryCardCanvas (0 frame hở phòng cũ)
+                yield return rtm.FadeFromBlackRoutine(fadeDuration);
+
+                // Bước 4: Giữ nền đen kín phía dưới suốt thời gian hiển thị thẻ tiêu đề ngày
+                if (holdDuration > 0f)
+                {
+                    float elapsed = 0f;
+                    while (elapsed < holdDuration)
+                    {
+                        elapsed += Time.unscaledDeltaTime;
+                        yield return null;
+                    }
+                }
+
+                // Bước 5a: Phủ đen kín lại (Alpha == 1f) trước khi tắt hẳn thẻ tiêu đề ngày
+                yield return rtm.FadeToBlackRoutine(fadeDuration);
+                ResetVisualStateImmediate();
+
+                // Bước 5b: Sau khi thẻ tiêu đề ngày tắt hẳn mới FadeFromBlack (1 -> 0), trừ khi nối thẳng sang Video/Credits
+                if (!keepBlackOnComplete)
+                {
+                    yield return rtm.FadeFromBlackRoutine(fadeDuration);
+                }
+
+                completedNormally = true;
             }
+            else
+            {
+                // Fallback an toàn cho Scene test độc lập không có RoomTransitionManager
+                SetGameObjectActiveSafe(panelRoot, true);
+                if (canvasGroup != null)
+                {
+                    canvasGroup.alpha = 0f;
+                    canvasGroup.blocksRaycasts = true;
+                    canvasGroup.interactable = true;
+                }
 
-            // 3. Kích hoạt callback lúc màn hình đang đen 100% (đổi phòng, đổi BGM hoặc chuẩn bị cảnh ẩn bên dưới)
-            onScreenFullyDark?.Invoke();
+                yield return FadeCanvasAlpha(0f, 1f, fadeDuration);
+                onScreenFullyDark?.Invoke();
 
-            // 4. Fade Out: alpha 1 -> 0
-            yield return FadeCanvasAlpha(1f, 0f, fadeDuration);
+                if (holdDuration > 0f)
+                {
+                    float elapsed = 0f;
+                    while (elapsed < holdDuration)
+                    {
+                        elapsed += Time.unscaledDeltaTime;
+                        yield return null;
+                    }
+                }
 
-            completedNormally = true;
+                if (!keepBlackOnComplete)
+                {
+                    yield return FadeCanvasAlpha(1f, 0f, fadeDuration);
+                }
+
+                completedNormally = true;
+            }
         }
         finally
         {
@@ -316,11 +385,23 @@ public class StoryCardUIController : MonoBehaviour
             ResetVisualStateImmediate();
         }
 
-        // Gọi onComplete SAU KHI IsShowing đã về false để callback có thể mở thoại hoặc nạp Scene mà không bị xung đột
+        // Gọi onComplete TRƯỚC khi phát sự kiện hiện lại HUD để nếu onComplete mở hội thoại/video thì HUD không bị chớp 1 frame
         if (completedNormally)
         {
             onComplete?.Invoke();
         }
+
+        if (completedNormally
+            && !keepBlackOnComplete
+            && GameStateManager.Instance != null
+            && (DialogueManager.Instance == null || !DialogueManager.Instance.IsDialogueActive)
+            && (CutsceneVideoManager.Instance == null || !CutsceneVideoManager.Instance.IsPlaying)
+            && !NewGameControlsOverlay.IsAnyOpen)
+        {
+            GameStateManager.Instance.ChangeState(GameState.FreeRoam);
+        }
+
+        OnVisibilityChanged?.Invoke(false);
     }
 
     private IEnumerator FadeCanvasAlpha(float fromAlpha, float toAlpha, float duration)

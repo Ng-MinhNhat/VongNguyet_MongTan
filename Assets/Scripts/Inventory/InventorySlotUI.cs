@@ -89,10 +89,20 @@ public class InventorySlotUI : MonoBehaviour
             iconImage.sprite = itemData.icon;
             iconImage.preserveAspect = true;
 
-            // Edge Case: nếu prefab tắt sẵn GameObject Icon thì bật lại khi có Sprite; tắt Image nếu Sprite null để tránh hiện ô vuông trắng
-            if (hasIcon && !iconImage.gameObject.activeSelf)
+            // Edge Case: nếu prefab tắt sẵn GameObject Icon hoặc alpha = 0 thì bật lại khi có Sprite; tắt Image nếu Sprite null để tránh hiện ô vuông trắng
+            if (hasIcon)
             {
-                iconImage.gameObject.SetActive(true);
+                if (!iconImage.gameObject.activeSelf)
+                {
+                    iconImage.gameObject.SetActive(true);
+                }
+
+                Color iconColor = iconImage.color;
+                if (iconColor.a < 0.99f)
+                {
+                    iconColor.a = 1f;
+                    iconImage.color = iconColor;
+                }
             }
 
             iconImage.enabled = hasIcon;

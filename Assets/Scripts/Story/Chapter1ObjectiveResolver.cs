@@ -14,6 +14,7 @@ public static class Chapter1ObjectiveResolver
     public const string FlagThucTinhBenhVien = "Thuc_Tinh_Benh_Vien";
     public const string FlagMainBiNgat = "Main_Bi_Ngat";
     public const string FlagDaSuaRadioNgay5 = "Da_Sua_Radio_Ngay_5";
+    public const string FlagDaTroChuyenVanNguyetNgay5 = "Da_Tro_Chuyen_Van_Nguyet_Ngay_5";
     public const string FlagDaLapPinRadio = "Da_Lap_Pin_Radio";
     public const string FlagDaLapAngTenRadio = "Da_Lap_AngTen_Radio";
     public const string FlagVuotQuaNgay4 = "Vuot_Qua_Ngay_4";
@@ -34,15 +35,17 @@ public static class Chapter1ObjectiveResolver
     private const string ObjectiveStartGame = "Trò chuyện cùng Vân Nguyệt và tìm chỗ trú mưa";
     private const string ObjectiveEscortVanNguyet = "Đưa Vân Nguyệt về phòng nghỉ";
     private const string ObjectiveFixFuseBox = "Kiểm tra và sửa hộp cầu chì để khôi phục điện";
-    private const string ObjectiveRestAfterFuseBox = "Quay về phòng ngủ kiểm tra Vân Nguyệt và nghỉ ngơi";
+    private const string ObjectiveRestAfterFuseBox = "Quay về phòng nghỉ ngơi cùng Vân Nguyệt sau hành trình dài.";
     private const string ObjectiveExploreMansion = "Khám phá biệt thự và tìm kiếm manh mối";
+    private const string ObjectiveReturnToVanNguyetDay2 = "Quay về phòng bàn bạc với Vân Nguyệt về những manh mối vừa tìm được.";
     private const string ObjectiveCheckHallDay3 = "Ra Sảnh chính kiểm tra tiếng động lạ";
-    private const string ObjectiveReturnToVanNguyetDay3 = "Quay về Phòng Ngủ kiểm tra tình trạng của Vân Nguyệt";
+    private const string ObjectiveReturnToVanNguyetDay3 = "Trời đã tối muộn, quay về phòng trò chuyện cùng Vân Nguyệt.";
     private const string ObjectiveFindMedicineClue = "Tìm manh mối thuốc hạ sốt trong Phòng Y Tế";
     private const string ObjectiveTakeMedicine = "Lấy đúng lọ thuốc hạ sốt trong Tủ thuốc";
     private const string ObjectiveDeliverMedicine = "Mang thuốc hạ sốt về cho Vân Nguyệt";
     private const string ObjectiveFindRadioParts = "Tìm pin (Phòng Kho) và ăng-ten (Phòng Cô Chủ) để sửa chiếc radio cũ ở Sảnh chính";
     private const string ObjectiveRepairRadio = "Quay lại Sảnh chính sửa và dò sóng chiếc radio cũ để tìm tin cứu hộ";
+    private const string ObjectiveReturnToVanNguyetDay5 = "Quay về phòng ngủ gặp Vân Nguyệt.";
 
     /// <summary>
     /// Suy luận chuỗi mục tiêu hiện tại của Chương 1 từ trạng thái cờ thực tế trong GameStateManager
@@ -62,7 +65,7 @@ public static class Chapter1ObjectiveResolver
             || HasFlag(state, Chapter1Director.FlagBranchReality)
             || HasFlag(state, Chapter1Director.FlagBranchDream)
             || HasFlag(state, FlagMainBiNgat)
-            || HasFlag(state, FlagDaSuaRadioNgay5))
+            || HasFlag(state, FlagDaTroChuyenVanNguyetNgay5))
         {
             return ObjectiveEmpty;
         }
@@ -70,6 +73,11 @@ public static class Chapter1ObjectiveResolver
         // 2. Ban ngày Ngày 5 — Khôi phục Radio & Chuẩn bị sơ tán
         if (HasFlag(state, FlagVuotQuaNgay4))
         {
+            if (HasFlag(state, FlagDaSuaRadioNgay5))
+            {
+                return ObjectiveReturnToVanNguyetDay5;
+            }
+
             bool hasPin = HasFlag(state, FlagDaLapPinRadio)
                           || (InventoryManager.Instance != null && InventoryManager.Instance.HasItem(ItemIdPinRadio));
             bool hasAntenna = HasFlag(state, FlagDaLapAngTenRadio)
@@ -109,7 +117,7 @@ public static class Chapter1ObjectiveResolver
             }
 
             bool foundBothClues = HasFlag(state, FlagDaDocNhatKyCoChu) && HasFlag(state, FlagDaXemAnhBeGai);
-            return foundBothClues ? ObjectiveReturnToVanNguyetDay3 : ObjectiveExploreMansion;
+            return foundBothClues ? ObjectiveReturnToVanNguyetDay2 : ObjectiveExploreMansion;
         }
 
         // 4. Đêm 1 — Đã sửa xong hộp cầu chì -> về phòng ngủ kiểm tra Vân Nguyệt & nghỉ ngơi

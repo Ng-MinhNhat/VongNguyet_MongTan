@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 #if ENABLE_INPUT_SYSTEM
@@ -30,9 +31,21 @@ public class WorldItemPickup : MonoBehaviour
     [Tooltip("Trạng thái câu đố cần đạt để vật phẩm xuất hiện (VD: KeyDropped).")]
     [SerializeField] private string requiredPuzzleState = "KeyDropped";
 
+    [Tooltip("Nếu bật (true), vật phẩm vẫn hiển thị trên bản đồ ngay cả khi chưa đạt điều kiện câu đố; bấm vào sẽ hiện lockedInteractionMessage thay vì cho nhặt.")]
+    [SerializeField] private bool keepVisibleWhenLocked = false;
+
+    [Tooltip("Câu thoại ngắn hiển thị khi người chơi tương tác trước khi mở khóa (chỉ dùng khi keepVisibleWhenLocked = true).")]
+    [SerializeField] private string lockedInteractionMessage = string.Empty;
+
+    [Tooltip("Nhãn gợi ý nổi [F]/[E] khi vật phẩm đang ở trạng thái khóa chưa cho nhặt (để trống sẽ tự lấy 'Kiểm tra ' + tên vật phẩm).")]
+    [SerializeField] private string lockedPromptLabel = string.Empty;
+
     [Header("Tương tác PC")]
     [Tooltip("Phím tương tác để nhặt vật phẩm khi nhân vật đứng trong vùng Trigger trên PC.")]
     [SerializeField] private KeyCode interactKey = PCInputBindings.InteractKey;
+
+    [Tooltip("Tầm tương tác tối đa (World Units) tính từ MainCharacter tới điểm gần nhất trên Collider2D của vật phẩm.")]
+    [SerializeField] private float maxInteractDistance = InteractionRangeUtility.DefaultMaxInteractDistance;
 
     [Header("Nhãn gợi ý nổi & Ẩn Placeholder")]
     [Tooltip("Nội dung hiển thị trên nhãn [E] nổi (VD: Nhặt Chìa khóa kho). Để trống sẽ tự lấy 'Nhặt ' + tên vật phẩm.")]
@@ -49,6 +62,7 @@ public class WorldItemPickup : MonoBehaviour
 
     private bool _hasStarted;
     private bool _isVisible;
+    private bool _isLockedByCondition;
     private bool _isPlayerInRange;
     private bool _isPickedUp; // Khóa trạng thái chống spam-click / nhặt đúp trên PC & Mobile
     private bool _isSubscribed;
@@ -61,8 +75,19 @@ public class WorldItemPickup : MonoBehaviour
         _cachedMainCamera = Camera.main;
         _cachedPromptLabel = ResolvePromptLabel();
 
-        // Áp dụng tùy chọn làm mờ ô vuông placeholder (alpha = 0) nếu bật trên Inspector
-        InteractionPromptUI.ApplyPlaceholderVisualAlpha(_spriteRenderer, hidePlaceholderVisual);
+        // Chỉ làm mờ ô vuông placeholder (alpha = 0) khi sprite thực sự là placeholder;
+        // tuyệt đối không ẩn các vật phẩm đã gắn Sprite thật!
+        bool isRealSprite = _spriteRenderer != null && !IsPlaceholderSprite(_spriteRenderer.sprite);
+        if (hidePlaceholderVisual && !isRealSprite)
+        {
+            InteractionPromptUI.ApplyPlaceholderVisualAlpha(_spriteRenderer, true);
+        }
+        else if (isRealSprite && _spriteRenderer.color.a <= 0.001f)
+        {
+            Color c = _spriteRenderer.color;
+            c.a = 1f;
+            _spriteRenderer.color = c;
+        }
 
         // Edge Case: nếu quên đặt worldObjectId trên Inspector thì dùng tên GameObject làm ID dự phòng
         if (string.IsNullOrWhiteSpace(worldObjectId))
@@ -73,10 +98,25 @@ public class WorldItemPickup : MonoBehaviour
 
     private void OnValidate()
     {
-        if (hidePlaceholderVisual)
+        SpriteRenderer sr = GetComponent<SpriteRenderer>();
+        if (hidePlaceholderVisual && sr != null && IsPlaceholderSprite(sr.sprite))
         {
-            InteractionPromptUI.ApplyPlaceholderVisualAlpha(GetComponent<SpriteRenderer>(), true);
+            InteractionPromptUI.ApplyPlaceholderVisualAlpha(sr, true);
         }
+    }
+
+    private static bool IsPlaceholderSprite(Sprite sprite)
+    {
+        if (sprite == null)
+        {
+            return true;
+        }
+
+        string spriteName = sprite.name;
+        return string.Equals(spriteName, "Square", System.StringComparison.OrdinalIgnoreCase)
+               || string.Equals(spriteName, "Background", System.StringComparison.OrdinalIgnoreCase)
+               || string.Equals(spriteName, "UISprite", System.StringComparison.OrdinalIgnoreCase)
+               || string.Equals(spriteName, "Knob", System.StringComparison.OrdinalIgnoreCase);
     }
 
     private void OnEnable()
@@ -165,7 +205,10 @@ public class WorldItemPickup : MonoBehaviour
 
         if (_collider.OverlapPoint(worldPoint))
         {
-            TryPickup();
+            if (InteractionRangeUtility.CheckRangeOrNotifyTooFar(this, maxInteractDistance, _isPlayerInRange))
+            {
+                TryPickup();
+            }
         }
     }
 
@@ -252,16 +295,20 @@ public class WorldItemPickup : MonoBehaviour
             return;
         }
 
-        // 2. Nếu không yêu cầu điều kiện câu đố -> hiện luôn
+        // 2. Nếu không yêu cầu điều kiện câu đố -> hiện luôn và mở khóa nhặt
         if (string.IsNullOrEmpty(requiredPuzzleId))
         {
+            _isLockedByCondition = false;
+            _cachedPromptLabel = ResolvePromptLabel();
             SetVisible(true);
             return;
         }
 
         // 3. Kiểm tra điều kiện: hỗ trợ cả cờ bool (VD: requiredPuzzleState rỗng hoặc "true") lẫn trạng thái chuỗi (VD: "KeyDropped")
         bool isConditionMet = EvaluateUnlockCondition();
-        SetVisible(isConditionMet);
+        _isLockedByCondition = !isConditionMet;
+        _cachedPromptLabel = ResolvePromptLabel();
+        SetVisible(isConditionMet || keepVisibleWhenLocked);
     }
 
     private bool EvaluateUnlockCondition()
@@ -325,7 +372,16 @@ public class WorldItemPickup : MonoBehaviour
     {
         _isVisible = visible;
         // Chỉ bật/tắt SpriteRenderer và Collider2D thay vì tắt GameObject để vẫn nhận được sự kiện khi cờ cốt truyện đổi
-        if (_spriteRenderer != null) _spriteRenderer.enabled = visible;
+        if (_spriteRenderer != null)
+        {
+            _spriteRenderer.enabled = visible;
+            if (visible && !IsPlaceholderSprite(_spriteRenderer.sprite) && _spriteRenderer.color.a <= 0.001f)
+            {
+                Color c = _spriteRenderer.color;
+                c.a = 1f;
+                _spriteRenderer.color = c;
+            }
+        }
         if (_collider != null) _collider.enabled = visible;
 
         if (!visible || _isPickedUp)
@@ -340,6 +396,21 @@ public class WorldItemPickup : MonoBehaviour
 
     private string ResolvePromptLabel()
     {
+        if (_isLockedByCondition && keepVisibleWhenLocked)
+        {
+            if (!string.IsNullOrWhiteSpace(lockedPromptLabel))
+            {
+                return lockedPromptLabel.Trim();
+            }
+
+            if (itemData != null && !string.IsNullOrWhiteSpace(itemData.displayName))
+            {
+                return $"Kiểm tra {itemData.displayName}";
+            }
+
+            return "Kiểm tra";
+        }
+
         if (!string.IsNullOrWhiteSpace(customPromptLabel))
         {
             return customPromptLabel.Trim();
@@ -372,6 +443,13 @@ public class WorldItemPickup : MonoBehaviour
         if (!string.IsNullOrEmpty(blockingReason))
         {
             Debug.LogWarning($"[WorldItemPickup] Bị chặn nhặt '{gameObject.name}' do: {blockingReason}.");
+            return;
+        }
+
+        // Nếu vật phẩm đang hiện sẵn trên bản đồ nhưng chưa tới mốc cốt truyện cho phép nhặt -> chỉ hiện thoại mô tả ngắn
+        if (_isLockedByCondition && keepVisibleWhenLocked)
+        {
+            ShowLockedInteractionDialogue();
             return;
         }
 
@@ -418,6 +496,36 @@ public class WorldItemPickup : MonoBehaviour
         UnsubscribePuzzleEvent();
         SetVisible(false);
         gameObject.SetActive(false);
+    }
+
+    private void ShowLockedInteractionDialogue()
+    {
+        string message = !string.IsNullOrWhiteSpace(lockedInteractionMessage)
+            ? lockedInteractionMessage.Trim()
+            : "Hiện tại chưa cần dùng tới thứ này.";
+
+        if (DialogueManager.Instance == null)
+        {
+            Debug.Log($"[WorldItemPickup] {message}");
+            return;
+        }
+
+        DialogueSequence seq = new DialogueSequence
+        {
+            dialogueID = $"pickup_locked_{worldObjectId}",
+            lines = new List<DialogueLine>
+            {
+                new DialogueLine
+                {
+                    speaker = "{playerName}",
+                    text = message,
+                    portrait = "Main_BinhThuong"
+                }
+            },
+            choices = new List<DialogueChoice>()
+        };
+
+        DialogueManager.Instance.StartInlineDialogue(seq);
     }
 
     private static string GetBlockingUIReason()

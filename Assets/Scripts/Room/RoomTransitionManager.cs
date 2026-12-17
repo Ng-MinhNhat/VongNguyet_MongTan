@@ -19,6 +19,12 @@ public class RoomTransitionManager : MonoBehaviour
     /// <summary>True khi đang thực hiện hiệu ứng chuyển phòng (dùng để chặn tương tác chồng chéo).</summary>
     public bool IsTransitioning { get; private set; }
 
+    /// <summary>True khi lớp phủ đen toàn màn hình (TransitionCanvas) đang che kín hoặc đang Fade (Alpha > 0).</summary>
+    public bool IsScreenBlack { get; private set; }
+
+    /// <summary>Sự kiện phát mỗi khi trạng thái lớp phủ đen toàn màn hình thay đổi (dùng ẩn/hiện HUD đồng bộ 0-GC).</summary>
+    public event Action<bool> OnFadeStateChanged;
+
     /// <summary>Mã phòng hiện tại nhân vật đang đứng.</summary>
     public string CurrentRoomId { get; private set; } = string.Empty;
 
@@ -244,7 +250,10 @@ public class RoomTransitionManager : MonoBehaviour
             _transitionCoroutine = null;
         }
 
-        ResetFadeStateImmediate();
+        if (!IsScreenBlack)
+        {
+            ResetFadeStateImmediate();
+        }
         IsTransitioning = false;
 
         // Tắt toàn bộ các phòng khác để chỉ giữ đúng 1 phòng đang hoạt động (tối ưu Draw Calls)
@@ -283,7 +292,11 @@ public class RoomTransitionManager : MonoBehaviour
             _transitionCoroutine = null;
         }
 
-        ResetFadeStateImmediate();
+        // Tuyệt đối không xóa lớp phủ đen nếu đang giữ màn hình đen (Alpha == 1f) cho chuyển ngày / video cắt cảnh
+        if (!IsScreenBlack)
+        {
+            ResetFadeStateImmediate();
+        }
         IsTransitioning = false;
 
         // Tắt toàn bộ các phòng khác, bật phòng đích và đưa Player về đúng SpawnPoint (hoặc SpawnPoints[0]/tâm phòng)
@@ -304,7 +317,10 @@ public class RoomTransitionManager : MonoBehaviour
             _transitionCoroutine = null;
         }
 
-        ResetFadeStateImmediate();
+        if (!IsScreenBlack)
+        {
+            ResetFadeStateImmediate();
+        }
         IsTransitioning = false;
 
         if (_playerRigidbody != null)
@@ -376,6 +392,7 @@ public class RoomTransitionManager : MonoBehaviour
             }
 
             // 1. Bật chặn click xuyên UI ngay khi bắt đầu Fade Out
+            SetScreenBlackState(true);
             if (fadeCanvasGroup != null)
             {
                 if (!fadeCanvasGroup.gameObject.activeSelf)
@@ -422,6 +439,95 @@ public class RoomTransitionManager : MonoBehaviour
                 GameStateManager.Instance.ChangeState(GameState.FreeRoam);
             }
         }
+    }
+
+    // ================= API MÀN PHỦ ĐEN DÙNG CHUNG CHO CHUYỂN NGÀY & CẮT CẢNH (DRY) =================
+
+    /// <summary>
+    /// Làm tối dần lớp phủ đen cao nhất (TransitionCanvas) về Alpha == 1f tuyệt đối.
+    /// Chỉ khi Coroutine này kết thúc mới được tắt video / đổi phòng / bật thẻ tiêu đề ngày.
+    /// </summary>
+    public IEnumerator FadeToBlackRoutine(float duration = -1f)
+    {
+        SetScreenBlackState(true);
+        if (fadeCanvasGroup == null)
+        {
+            yield break;
+        }
+
+        if (!fadeCanvasGroup.gameObject.activeSelf)
+        {
+            fadeCanvasGroup.gameObject.SetActive(true);
+        }
+
+        fadeCanvasGroup.blocksRaycasts = true;
+        fadeCanvasGroup.interactable = true;
+
+        float resolvedDuration = duration < 0f ? fadeOutDuration : duration;
+        float startAlpha = fadeCanvasGroup.alpha;
+        if (startAlpha >= 0.999f || resolvedDuration <= 0f)
+        {
+            fadeCanvasGroup.alpha = 1f;
+            yield break;
+        }
+
+        yield return FadeCanvasAlpha(startAlpha, 1f, resolvedDuration);
+    }
+
+    /// <summary>
+    /// Làm mờ dần lớp phủ đen cao nhất từ trạng thái hiện tại về Alpha == 0f rồi mở khóa raycast.
+    /// </summary>
+    public IEnumerator FadeFromBlackRoutine(float duration = -1f)
+    {
+        if (fadeCanvasGroup == null)
+        {
+            SetScreenBlackState(false);
+            yield break;
+        }
+
+        float resolvedDuration = duration < 0f ? fadeInDuration : duration;
+        float startAlpha = fadeCanvasGroup.alpha;
+        if (startAlpha > 0.001f && resolvedDuration > 0f)
+        {
+            yield return FadeCanvasAlpha(startAlpha, 0f, resolvedDuration);
+        }
+
+        ResetFadeStateImmediate();
+    }
+
+    /// <summary>Đặt tức thì trạng thái đen kín (Alpha == 1f) hoặc trong suốt (Alpha == 0f) không qua hoạt ảnh.</summary>
+    public void SetScreenBlackImmediate(bool isBlack)
+    {
+        if (isBlack)
+        {
+            SetScreenBlackState(true);
+            if (fadeCanvasGroup != null)
+            {
+                if (!fadeCanvasGroup.gameObject.activeSelf)
+                {
+                    fadeCanvasGroup.gameObject.SetActive(true);
+                }
+
+                fadeCanvasGroup.alpha = 1f;
+                fadeCanvasGroup.blocksRaycasts = true;
+                fadeCanvasGroup.interactable = true;
+            }
+        }
+        else
+        {
+            ResetFadeStateImmediate();
+        }
+    }
+
+    private void SetScreenBlackState(bool isBlack)
+    {
+        if (IsScreenBlack == isBlack)
+        {
+            return;
+        }
+
+        IsScreenBlack = isBlack;
+        OnFadeStateChanged?.Invoke(isBlack);
     }
 
     private IEnumerator FadeCanvasAlpha(float fromAlpha, float toAlpha, float duration)
@@ -742,13 +848,13 @@ public class RoomTransitionManager : MonoBehaviour
 
     private void ResetFadeStateImmediate()
     {
-        if (fadeCanvasGroup == null)
+        if (fadeCanvasGroup != null)
         {
-            return;
+            fadeCanvasGroup.alpha = 0f;
+            fadeCanvasGroup.blocksRaycasts = false;
+            fadeCanvasGroup.interactable = false;
         }
 
-        fadeCanvasGroup.alpha = 0f;
-        fadeCanvasGroup.blocksRaycasts = false;
-        fadeCanvasGroup.interactable = false;
+        SetScreenBlackState(false);
     }
 }

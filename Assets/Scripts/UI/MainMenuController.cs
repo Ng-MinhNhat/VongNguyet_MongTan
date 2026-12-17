@@ -41,6 +41,9 @@ public class MainMenuController : MonoBehaviour
     [Tooltip("Nút mở bảng Cài đặt âm thanh.")]
     [SerializeField] private Button settingsButton;
 
+    [Tooltip("Nút mở bảng Phím tắt PC (tự ẩn trên Mobile).")]
+    [SerializeField] private Button shortcutsButton;
+
     [Tooltip("Nút thoát trò chơi.")]
     [SerializeField] private Button quitButton;
 
@@ -63,6 +66,13 @@ public class MainMenuController : MonoBehaviour
 
     [Tooltip("Nút Đóng cho settingsPanel trực tiếp (tùy chọn).")]
     [SerializeField] private Button settingsCloseButton;
+
+    [Header("Bảng Phím tắt PC (ShortcutsPanel)")]
+    [Tooltip("Panel hiển thị danh sách phím tắt PC (ẩn mặc định khi mở MainMenu).")]
+    [SerializeField] private GameObject shortcutsPanel;
+
+    [Tooltip("Nút QUAY LẠI bên dưới ShortcutsPanel để đóng bảng và quay về MainMenu.")]
+    [SerializeField] private Button shortcutsBackButton;
 
     [Header("Popup xác nhận dùng chung (Chơi mới & Chơi tiếp sau True Ending)")]
     [Tooltip("Panel xác nhận (mặc định ẩn khi khởi động, có nền mờ chặn click phía sau).")]
@@ -119,8 +129,21 @@ public class MainMenuController : MonoBehaviour
         RegisterButtonListeners();
         CloseConfirmDialog();
         SetGameObjectActiveSafe(settingsPanel, false);
+        SetGameObjectActiveSafe(shortcutsPanel, false);
+        ApplyShortcutsPlatformVisibility();
+        UpdateVersionText();
         ResetFadeImmediate();
     }
+
+#if UNITY_EDITOR
+    private void OnValidate()
+    {
+        if (versionText != null)
+        {
+            versionText.text = FormatVersionLabel(Application.version);
+        }
+    }
+#endif
 
     private void Start()
     {
@@ -128,11 +151,7 @@ public class MainMenuController : MonoBehaviour
         Time.timeScale = 1f;
 
         RefreshContinueButtonState();
-
-        if (versionText != null)
-        {
-            versionText.text = $"v{Application.version}";
-        }
+        UpdateVersionText();
 
         if (AudioManager.Instance != null)
         {
@@ -172,6 +191,16 @@ public class MainMenuController : MonoBehaviour
         if (SettingsUIController.Instance != null
             && (SettingsUIController.Instance.IsOpen || SettingsUIController.Instance.LastClosedFrame == Time.frameCount))
         {
+            return;
+        }
+
+        // Cho phép bấm Escape để đóng ShortcutsPanel nếu đang mở
+        if (!_isTransitioning && shortcutsPanel != null && shortcutsPanel.activeSelf)
+        {
+            if (WasEscapeKeyPressed())
+            {
+                OnShortcutsCloseClicked();
+            }
             return;
         }
 
@@ -586,6 +615,8 @@ public class MainMenuController : MonoBehaviour
         if (continueButton != null) continueButton.onClick.AddListener(OnContinueClicked);
         if (newGameButton != null) newGameButton.onClick.AddListener(OnNewGameClicked);
         if (settingsButton != null) settingsButton.onClick.AddListener(OnSettingsClicked);
+        if (shortcutsButton != null) shortcutsButton.onClick.AddListener(OnShortcutsClicked);
+        if (shortcutsBackButton != null) shortcutsBackButton.onClick.AddListener(OnShortcutsCloseClicked);
         if (quitButton != null) quitButton.onClick.AddListener(OnQuitClicked);
         if (confirmYesButton != null) confirmYesButton.onClick.AddListener(OnConfirmNewGameYesClicked);
         if (confirmNoButton != null) confirmNoButton.onClick.AddListener(OnConfirmNewGameNoClicked);
@@ -604,6 +635,8 @@ public class MainMenuController : MonoBehaviour
         if (continueButton != null) continueButton.onClick.RemoveListener(OnContinueClicked);
         if (newGameButton != null) newGameButton.onClick.RemoveListener(OnNewGameClicked);
         if (settingsButton != null) settingsButton.onClick.RemoveListener(OnSettingsClicked);
+        if (shortcutsButton != null) shortcutsButton.onClick.RemoveListener(OnShortcutsClicked);
+        if (shortcutsBackButton != null) shortcutsBackButton.onClick.RemoveListener(OnShortcutsCloseClicked);
         if (quitButton != null) quitButton.onClick.RemoveListener(OnQuitClicked);
         if (confirmYesButton != null) confirmYesButton.onClick.RemoveListener(OnConfirmNewGameYesClicked);
         if (confirmNoButton != null) confirmNoButton.onClick.RemoveListener(OnConfirmNewGameNoClicked);
@@ -617,6 +650,7 @@ public class MainMenuController : MonoBehaviour
         if (continueButton != null) continueButton.interactable = interactable;
         if (newGameButton != null) newGameButton.interactable = interactable;
         if (settingsButton != null) settingsButton.interactable = interactable;
+        if (shortcutsButton != null) shortcutsButton.interactable = interactable;
         if (quitButton != null) quitButton.interactable = interactable;
         if (confirmYesButton != null) confirmYesButton.interactable = interactable;
         if (confirmNoButton != null) confirmNoButton.interactable = interactable;
@@ -626,6 +660,49 @@ public class MainMenuController : MonoBehaviour
     {
         PlayUiClickSfx();
         SetGameObjectActiveSafe(settingsPanel, false);
+    }
+
+    private void OnShortcutsClicked()
+    {
+        if (_isTransitioning || shortcutsPanel == null)
+        {
+            return;
+        }
+
+        PlayUiClickSfx();
+
+        // Đảm bảo đóng các bảng phụ khác nếu đang mở để tránh đè UI
+        if (SettingsUIController.Instance != null && SettingsUIController.Instance.IsOpen)
+        {
+            SettingsUIController.Instance.Close();
+        }
+        SetGameObjectActiveSafe(settingsPanel, false);
+        CloseConfirmDialog();
+
+        SetGameObjectActiveSafe(shortcutsPanel, true);
+    }
+
+    private void OnShortcutsCloseClicked()
+    {
+        PlayUiClickSfx();
+        SetGameObjectActiveSafe(shortcutsPanel, false);
+    }
+
+    private void ApplyShortcutsPlatformVisibility()
+    {
+        if (shortcutsButton == null)
+        {
+            return;
+        }
+
+#if UNITY_ANDROID || UNITY_IOS
+        SetGameObjectActiveSafe(shortcutsButton.gameObject, false);
+#else
+        if (Application.isMobilePlatform)
+        {
+            SetGameObjectActiveSafe(shortcutsButton.gameObject, false);
+        }
+#endif
     }
 
     private static void PlayUiClickSfx()
@@ -650,14 +727,26 @@ public class MainMenuController : MonoBehaviour
 
     private static bool WasEscapeKeyPressed()
     {
-#if ENABLE_INPUT_SYSTEM
-        Keyboard keyboard = Keyboard.current;
-        return keyboard != null && keyboard.escapeKey.wasPressedThisFrame;
-#elif ENABLE_LEGACY_INPUT_MANAGER
-        return Input.GetKeyDown(KeyCode.Escape);
-#else
-        return false;
-#endif
+        return PCInputBindings.WasCancelPauseKeyPressed();
+    }
+
+    private void UpdateVersionText()
+    {
+        if (versionText != null)
+        {
+            versionText.text = FormatVersionLabel(Application.version);
+        }
+    }
+
+    private static string FormatVersionLabel(string rawVersion)
+    {
+        if (string.IsNullOrWhiteSpace(rawVersion))
+        {
+            return "v1.0";
+        }
+
+        string trimmed = rawVersion.Trim();
+        return (trimmed[0] == 'v' || trimmed[0] == 'V') ? trimmed : $"v{trimmed}";
     }
 
     private static void SetGameObjectActiveSafe(GameObject target, bool active)

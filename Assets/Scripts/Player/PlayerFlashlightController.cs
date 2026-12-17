@@ -50,10 +50,6 @@ public class PlayerFlashlightController : MonoBehaviour
     [Tooltip("Tốc độ biến thiên PerlinNoise cho hiệu ứng nhấp nháy.")]
     [SerializeField] private float flickerSpeed = 6.5f;
 
-    [Header("Phím bật/tắt thủ công khi cúp điện")]
-    [Tooltip("Phím bật/tắt đèn pin khi đang ở phân đoạn cúp điện Đêm 1 (mặc định T theo PCInputBindings.FlashlightKey).")]
-    [SerializeField] private KeyCode toggleKey = PCInputBindings.FlashlightKey;
-
     /// <summary>Đèn pin hiện đang bật sáng hay không.</summary>
     public bool IsFlashlightActive => _isFlashlightActive;
 
@@ -108,7 +104,7 @@ public class PlayerFlashlightController : MonoBehaviour
 
     private void Update()
     {
-        // 1. Cho phép bật/tắt đèn pin bằng phím F CHỈ KHI đang cúp điện và không bị UI/Hội thoại chặn
+        // 1. Cho phép bật/tắt đèn pin bằng phím T (PCInputBindings.FlashlightKey) CHỈ KHI đang cúp điện và không bị UI/Hội thoại/Cutscene chặn
         if (_isOutageToggleAllowed && !IsAnyBlockingUIActive() && WasToggleKeyPressed())
         {
             SetFlashlightActive(!_isFlashlightActive);
@@ -290,9 +286,11 @@ public class PlayerFlashlightController : MonoBehaviour
         if (SettingsUIController.Instance != null && SettingsUIController.Instance.IsOpen) return true;
         if (StoryCardUIController.Instance != null && StoryCardUIController.Instance.IsShowing) return true;
         if (VideoCutsceneController.Instance != null && VideoCutsceneController.Instance.IsPlaying) return true;
+        if (CutsceneVideoManager.Instance != null && CutsceneVideoManager.Instance.IsPlaying) return true;
         if (FuseBoxUIController.Instance != null && FuseBoxUIController.Instance.IsOpen) return true;
         if (MedicineCabinetUIController.Instance != null && MedicineCabinetUIController.Instance.IsOpen) return true;
         if (LightboxClueUIController.Instance != null && LightboxClueUIController.Instance.IsOpen) return true;
+        if (RadioTunerUIController.Instance != null && RadioTunerUIController.Instance.IsOpen) return true;
         if (KeypadUIController.Instance != null && KeypadUIController.Instance.IsOpen) return true;
         if (RoomTransitionManager.Instance != null && RoomTransitionManager.Instance.IsTransitioning) return true;
         return false;

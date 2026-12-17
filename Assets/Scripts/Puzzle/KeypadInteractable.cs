@@ -40,6 +40,9 @@ public class KeypadInteractable : MonoBehaviour
     [Tooltip("Cho phép người chơi click chuột (PC) hoặc chạm trực tiếp (Mobile) lên Collider2D của vật thể.")]
     [SerializeField] private bool allowDirectClickOrTouch = true;
 
+    [Tooltip("Tầm tương tác tối đa (World Units) tính từ MainCharacter tới điểm gần nhất trên Collider2D của ổ khóa mật mã.")]
+    [SerializeField] private float maxInteractDistance = InteractionRangeUtility.DefaultMaxInteractDistance;
+
     [Header("Phần thưởng khi giải đúng (Tùy chọn)")]
     [Tooltip("ScriptableObject ItemData cộng ngay vào Kho đồ khi mở khóa thành công. Để trống nếu không có thưởng.")]
     [SerializeField] private ItemData rewardItem;
@@ -156,7 +159,10 @@ public class KeypadInteractable : MonoBehaviour
         // Dùng Collider2D.OverlapPoint thay vì Physics2D.Raycast để không bị CinemachineConfiner2D che chắn
         if (_collider2D.OverlapPoint(worldPoint))
         {
-            TryInteract();
+            if (InteractionRangeUtility.CheckRangeOrNotifyTooFar(this, maxInteractDistance, _isPlayerInRange))
+            {
+                TryInteract();
+            }
         }
     }
 

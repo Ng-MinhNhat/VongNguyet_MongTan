@@ -221,6 +221,22 @@ public class CurrentObjectiveUIController : MonoBehaviour
             return false;
         }
 
+        if (CutsceneVideoManager.Instance != null && CutsceneVideoManager.Instance.IsPlaying)
+        {
+            return false;
+        }
+
+        if (NewGameControlsOverlay.IsAnyOpen)
+        {
+            return false;
+        }
+
+        if (RoomTransitionManager.Instance != null
+            && (RoomTransitionManager.Instance.IsTransitioning || RoomTransitionManager.Instance.IsScreenBlack))
+        {
+            return false;
+        }
+
         // Ẩn khi đang ở các phòng ngoại cảnh thuần Visual Novel (hideCharacterInRoom == true)
         if (RoomTransitionManager.Instance != null
             && RoomTransitionManager.Instance.CurrentRoom != null
