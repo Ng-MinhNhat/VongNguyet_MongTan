@@ -138,10 +138,7 @@ public class MainMenuController : MonoBehaviour
 #if UNITY_EDITOR
     private void OnValidate()
     {
-        if (versionText != null)
-        {
-            versionText.text = FormatVersionLabel(Application.version);
-        }
+        UpdateVersionText();
     }
 #endif
 
@@ -734,6 +731,9 @@ public class MainMenuController : MonoBehaviour
     {
         if (versionText != null)
         {
+            versionText.textWrappingMode = TextWrappingModes.NoWrap;
+            versionText.overflowMode = TextOverflowModes.Overflow;
+            versionText.alignment = TextAlignmentOptions.BottomRight;
             versionText.text = FormatVersionLabel(Application.version);
         }
     }
